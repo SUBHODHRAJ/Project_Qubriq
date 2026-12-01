@@ -65,17 +65,6 @@ const navigation = [
         icon: "◉"
     },
     {
-        label: "Finance",
-        path: "/app/finance",
-        icon: "₹",
-        adminOnly: true
-    },
-    {
-        label: "Analytics",
-        path: "/app/analytics",
-        icon: "▥"
-    },
-    {
         label: "Settings",
         path: "/app/settings",
         icon: "⚙",
@@ -186,6 +175,7 @@ function DashboardLayout() {
 }
 
 export default DashboardLayout;
+
 
 
 

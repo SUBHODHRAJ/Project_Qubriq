@@ -22,6 +22,12 @@ import DeliveryOperationsPage from "../pages/DeliveryOperationsPage";
 import FleetPage from "../pages/FleetPage";
 import LoadOptimizationPage from "../pages/LoadOptimizationPage";
 import CargoManagementPage from "../pages/CargoManagementPage";
+import CompliancePage from "../pages/CompliancePage";
+import RoutePlanningPage from "../pages/RoutePlanningPage";
+import LiveTrackingPage from "../pages/LiveTrackingPage";
+import PredictiveIntelligencePage from "../pages/PredictiveIntelligencePage";
+import NetworkDisruptionsPage from "../pages/NetworkDisruptionsPage";
+import SupportConnectPage from "../pages/SupportConnectPage";
 import ModulePage from "../pages/ModulePage";
 import AdminSettingsPage from "../pages/AdminSettingsPage";
 
@@ -30,13 +36,12 @@ const internalRoles = ["Admin", "OperationsDispatcher"];
 const modules = [
     { path: "fleet", title: "Fleet & Capacity Planning", description: "Manage vehicles, driver assignments and shipment allocation.", component: FleetPage },
 
-    { path: "compliance", title: "Compliance & E-Way Bill Management", description: "Manage shipment documents, E-Way Bill validity and compliance checks." },
-    { path: "routes", title: "Route & Transportation Planning", description: "Plan trips, compare routes and check delivery feasibility and E-Way Bill validity." },
-    { path: "tracking", title: "Live Tracking", description: "Track active vehicles and shipments in real time." },
-    { path: "predictions", title: "Predictive Intelligence", description: "AI-powered delay, breakdown, exception and demand predictions." },
-    { path: "network", title: "Network Disruption Intelligence", description: "Visualize logistics dependencies and plan disruption recovery actions." },
-    { path: "whatsapp", title: "Qubriq Connect - WhatsApp Agent", description: "Manage WhatsApp integration and customer conversations." },
-    { path: "analytics", title: "Analytics", description: "Analytics workspace." }
+    { path: "compliance", title: "Compliance & E-Way Bill Management", description: "Manage shipment documents, E-Way Bill validity and compliance checks.", component: CompliancePage },
+    { path: "routes", title: "Route & Transportation Planning", description: "Plan trips, compare routes and check delivery feasibility and E-Way Bill validity.", component: RoutePlanningPage },
+    { path: "tracking", title: "Live Tracking", description: "Track active vehicles and shipments in real time.", component: LiveTrackingPage },
+    { path: "predictions", title: "Predictive Intelligence", description: "AI-powered delay, breakdown, exception and demand predictions.", component: PredictiveIntelligencePage },
+    { path: "network", title: "Network Disruption Intelligence", description: "Manage reported logistics incidents and review potentially affected shipments.", component: NetworkDisruptionsPage },
+    { path: "whatsapp", title: "Qubriq Connect - WhatsApp Agent", description: "Manage customer conversations, message drafts and support assignments.", component: SupportConnectPage },
 ];
 
 function HomeRedirect() {
@@ -79,7 +84,6 @@ function AppRoutes() {
 
                     <Route element={<ProtectedRoute allowedRoles={["Admin"]} />}>
                         <Route path="customers" element={<CustomersPage />} />
-                        <Route path="finance" element={<ModulePage title="Finance" description="Finance workspace." />} />
                         <Route path="settings" element={<AdminSettingsPage />} />
                     </Route>
 
@@ -111,6 +115,14 @@ function AppRoutes() {
 }
 
 export default AppRoutes;
+
+
+
+
+
+
+
+
 
 
 
