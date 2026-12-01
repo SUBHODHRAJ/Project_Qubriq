@@ -1,25 +1,130 @@
 import { useEffect, useMemo, useState } from "react";
+import { useLocation } from "react-router-dom";
 import { loadOptimizationService } from "../services/loadOptimizationService";
+import { bookingService } from "../services/bookingService";
+import { fleetService } from "../services/fleetService";
 import LoadScene3D from "../components/loadOptimization/LoadScene3D";
+import "../styles/dashboard.css";
 import "../styles/load-optimization.css";
+
+const SPECS_STORAGE_KEY = "qubriq_booking_specs";
 
 const number = (value, digits = 1) => {
     const parsed = Number(value);
     return Number.isFinite(parsed) ? parsed.toFixed(digits) : "—";
 };
 
-function Metric({ label, value, suffix = "" }) {
-    return <div className="load-metric"><span>{label}</span><strong>{value}{suffix}</strong></div>;
+const PRIORITY_RANK = {
+    Urgent: 1,
+    High: 2,
+    Normal: 3,
+    Low: 4
+};
+
+function persistInlineSpecs(trackingNumber, pkg) {
+    if (!trackingNumber) return;
+    try {
+        const raw = window.localStorage.getItem(SPECS_STORAGE_KEY);
+        const cache = raw ? JSON.parse(raw) : {};
+        cache[trackingNumber] = {
+            ...(cache[trackingNumber] || {}),
+            lengthCm: Number(pkg.lengthCm) > 0 ? Number(pkg.lengthCm) : null,
+            widthCm: Number(pkg.widthCm) > 0 ? Number(pkg.widthCm) : null,
+            heightCm: Number(pkg.heightCm) > 0 ? Number(pkg.heightCm) : null,
+            packageCount: Number(pkg.quantity) > 0 ? Number(pkg.quantity) : null,
+            totalWeightKg:
+                Number(pkg.weightKg) > 0 && Number(pkg.quantity) > 0
+                    ? Number((Number(pkg.weightKg) * Number(pkg.quantity)).toFixed(2))
+                    : null,
+            isFragile: Boolean(pkg.isFragile)
+        };
+        window.localStorage.setItem(SPECS_STORAGE_KEY, JSON.stringify(cache));
+    } catch {
+        // Ignore storage errors
+    }
+}
+
+const createPackageFromBooking = (index = 1, assignment = {}, booking = null) => {
+    const rawQty = Number(booking?.packageCount);
+    const qty = rawQty > 0 ? rawQty : 0;
+    const totalWt = Number(booking?.totalWeightKg ?? booking?.weight ?? 0);
+    const unitWt =
+        totalWt > 0 && qty > 0
+            ? Number((totalWt / qty).toFixed(2))
+            : totalWt > 0
+            ? totalWt
+            : 0;
+
+    const priority = booking?.priority || "Normal";
+    const deliveryDate = booking?.expectedDeliveryDate || booking?.pickupDate || "";
+    const tracking =
+        booking?.bookingId || booking?.trackingNumber || assignment.trackingNumber || "";
+    const baseName =
+        booking?.cargoName ||
+        booking?.cargoType ||
+        (tracking ? `Cargo (${tracking})` : `Cargo #${index}`);
+
+    const len = booking?.lengthCm ?? booking?.cargoLengthCm ?? booking?.length;
+    const wid = booking?.widthCm ?? booking?.cargoWidthCm ?? booking?.width;
+    const hgt = booking?.heightCm ?? booking?.cargoHeightCm ?? booking?.height;
+    const hasRecordedDims = Number(len) > 0 && Number(wid) > 0 && Number(hgt) > 0;
+
+    return {
+        id: `booking-pkg-${Date.now()}-${index}-${Math.random().toString(36).slice(2, 6)}`,
+        packageCode: tracking || `PKG-${String(index).padStart(2, "0")}`,
+        description: baseName,
+        priority,
+        deliveryDate,
+        quantity: qty,
+        lengthCm: Number(len) > 0 ? Number(len) : "",
+        widthCm: Number(wid) > 0 ? Number(wid) : "",
+        heightCm: Number(hgt) > 0 ? Number(hgt) : "",
+        hasRecordedDims,
+        weightKg: unitWt,
+        isFragile: Boolean(booking?.isFragile)
+    };
+};
+
+function sortPackagesForTransit(packages) {
+    return [...packages].sort((a, b) => {
+        const pA = PRIORITY_RANK[a.priority] ?? 3;
+        const pB = PRIORITY_RANK[b.priority] ?? 3;
+        if (pA !== pB) return pB - pA;
+
+        const dA = a.deliveryDate ? new Date(a.deliveryDate).getTime() : Number.MAX_SAFE_INTEGER;
+        const dB = b.deliveryDate ? new Date(b.deliveryDate).getTime() : Number.MAX_SAFE_INTEGER;
+        return dB - dA;
+    });
+}
+
+function Metric({ label, value, suffix = "", sub = "", tone = "" }) {
+    return (
+        <div className="dashboard-card lo-metric-card">
+            <span className="lo-metric-label">{label}</span>
+            <strong className={`lo-metric-value ${tone}`}>
+                {value}
+                {suffix}
+            </strong>
+            {sub && <span className="lo-metric-sub">{sub}</span>}
+        </div>
+    );
 }
 
 function normalizeResult(payload) {
     const result = payload?.result ?? payload;
-    return result ? { ...result, vehicleSpace: result.vehicleSpace ?? result.vehicle } : null;
+    return result
+        ? { ...result, vehicleSpace: result.vehicleSpace ?? result.vehicle }
+        : null;
 }
 
 export default function LoadOptimizationPage() {
+    const location = useLocation();
     const [assignments, setAssignments] = useState([]);
+    const [allBookings, setAllBookings] = useState([]);
+    const [bookingsMap, setBookingsMap] = useState({});
     const [selectedKey, setSelectedKey] = useState("");
+    const [extraBookingId, setExtraBookingId] = useState("");
+    const [bookingPackages, setBookingPackages] = useState([]);
     const [runs, setRuns] = useState([]);
     const [response, setResponse] = useState(null);
     const [runId, setRunId] = useState(null);
@@ -31,26 +136,182 @@ export default function LoadOptimizationPage() {
     const [message, setMessage] = useState("");
 
     const selected = useMemo(
-        () => assignments.find(x => `${x.shipmentId}:${x.vehicleId}` === selectedKey) || null,
+        () =>
+            assignments.find(
+                (x) => `${x.shipmentId}:${x.vehicleId}` === selectedKey
+            ) || null,
         [assignments, selectedKey]
     );
 
-    const totalUnits = (selected?.packages || []).reduce(
-        (sum, item) => sum + Number(item.quantity || 0), 0
+    const hasSavedPackages = (selected?.packages?.length || 0) > 0;
+    const isConsolidated = !hasSavedPackages && bookingPackages.length > 1;
+    const activePackages = hasSavedPackages ? selected.packages : bookingPackages;
+
+    const totalUnits = activePackages.reduce(
+        (sum, item) => sum + Number(item.quantity || 0),
+        0
     );
+
+    const totalCargoWeight = activePackages.reduce(
+        (sum, item) =>
+            sum + Number(item.weightKg || 0) * Number(item.quantity || 0),
+        0
+    );
+
+    const packagesReady =
+        activePackages.length > 0 &&
+        activePackages.every(
+            (p) =>
+                Number(p.quantity) >= 1 &&
+                Number(p.lengthCm) > 0 &&
+                Number(p.widthCm) > 0 &&
+                Number(p.heightCm) > 0 &&
+                Number(p.weightKg) > 0
+        );
+
+    const missingDimensions =
+        !hasSavedPackages &&
+        bookingPackages.some(
+            (p) =>
+                !(Number(p.lengthCm) > 0) ||
+                !(Number(p.widthCm) > 0) ||
+                !(Number(p.heightCm) > 0)
+        );
+
+    const { sameDestinationBookings, otherBookings } = useMemo(() => {
+        if (!selected) return { sameDestinationBookings: [], otherBookings: [] };
+
+        const loadedCodes = new Set(bookingPackages.map((p) => p.packageCode));
+        const targetDest = (selected.destination || "").trim().toLowerCase();
+
+        const candidates = allBookings.filter(
+            (b) =>
+                b.bookingId &&
+                b.bookingId !== selected.trackingNumber &&
+                !loadedCodes.has(b.bookingId) &&
+                b.status !== "Cancelled" &&
+                b.status !== "Rejected"
+        );
+
+        const sameDest = [];
+        const others = [];
+
+        candidates.forEach((b) => {
+            const dest = (b.deliveryLocation || "").trim().toLowerCase();
+            if (targetDest && dest === targetDest) {
+                sameDest.push(b);
+            } else {
+                others.push(b);
+            }
+        });
+
+        return { sameDestinationBookings: sameDest, otherBookings: others };
+    }, [allBookings, selected, bookingPackages]);
+
+    async function loadHistoryForShipment(shipmentId) {
+        setHistoryLoading(true);
+        try {
+            const history = await loadOptimizationService.getShipmentRuns(shipmentId);
+            setRuns(Array.isArray(history) ? history : []);
+        } catch (err) {
+            setError(err.message || "Unable to load saved optimization runs.");
+        } finally {
+            setHistoryLoading(false);
+        }
+    }
 
     async function refreshAssignments() {
         setLoading(true);
         setError("");
         try {
-            const data = await loadOptimizationService.getAssignedShipments();
+            const [data, fetchedBookings, confirmedShipments] = await Promise.all([
+                loadOptimizationService.getAssignedShipments(),
+                bookingService.getAll().catch(() => []),
+                fleetService.getShipments().catch(() => [])
+            ]);
+
+            const cachedSpecs = bookingService.getCachedSpecs();
+            const shipmentMap = {};
+            (Array.isArray(confirmedShipments) ? confirmedShipments : []).forEach((s) => {
+                if (s.trackingNumber) shipmentMap[s.trackingNumber] = s;
+            });
+
+            const rawBookings = Array.isArray(fetchedBookings) ? fetchedBookings : [];
+            const detailedBookings = rawBookings.map((b) => {
+                const ship = shipmentMap[b.bookingId] || shipmentMap[b.trackingNumber] || {};
+                const cached = cachedSpecs[b.bookingId] || cachedSpecs[b.trackingNumber] || {};
+                return {
+                    ...b,
+                    lengthCm: b.lengthCm || ship.lengthCm || cached.lengthCm,
+                    widthCm: b.widthCm || ship.widthCm || cached.widthCm,
+                    heightCm: b.heightCm || ship.heightCm || cached.heightCm,
+                    packageCount: b.packageCount || ship.packageCount || cached.packageCount,
+                    totalWeightKg: b.totalWeightKg ?? b.weight ?? ship.weightKg ?? cached.totalWeightKg,
+                    isFragile: b.isFragile ?? cached.isFragile
+                };
+            });
+
+            setAllBookings(detailedBookings);
+
+            const map = {};
+            detailedBookings.forEach((b) => {
+                if (b.bookingId) map[b.bookingId] = b;
+                if (b.trackingNumber) map[b.trackingNumber] = b;
+            });
+            setBookingsMap(map);
+
             const list = Array.isArray(data) ? data : [];
             setAssignments(list);
-            if (selectedKey && !list.some(x => `${x.shipmentId}:${x.vehicleId}` === selectedKey)) {
-                setSelectedKey("");
-                setRuns([]);
-                setResponse(null);
-                setRunId(null);
+
+            const navState = location.state;
+            if (navState?.preselectAssignmentKey && !selectedKey) {
+                const target = list.find(
+                    (x) =>
+                        `${x.shipmentId}:${x.vehicleId}` ===
+                        navState.preselectAssignmentKey
+                );
+                if (target) {
+                    setSelectedKey(navState.preselectAssignmentKey);
+                    if (!target.packages?.length) {
+                        const basePkg = createPackageFromBooking(
+                            1,
+                            target,
+                            map[target.trackingNumber] || null
+                        );
+                        const extraBooking = navState.consolidateBookingId
+                            ? map[navState.consolidateBookingId]
+                            : null;
+                        const merged = extraBooking
+                            ? sortPackagesForTransit([
+                                  basePkg,
+                                  createPackageFromBooking(2, target, extraBooking)
+                              ])
+                            : [basePkg];
+                        setBookingPackages(merged);
+                    } else {
+                        setBookingPackages([]);
+                    }
+                    await loadHistoryForShipment(target.shipmentId);
+                    return;
+                }
+            }
+
+            if (selectedKey) {
+                const currentItem = list.find(
+                    (x) => `${x.shipmentId}:${x.vehicleId}` === selectedKey
+                );
+                if (!currentItem) {
+                    setSelectedKey("");
+                    setBookingPackages([]);
+                    setRuns([]);
+                    setResponse(null);
+                    setRunId(null);
+                } else if (!currentItem.packages?.length) {
+                    const matchedBooking = map[currentItem.trackingNumber] || null;
+                    setBookingPackages([
+                        createPackageFromBooking(1, currentItem, matchedBooking)
+                    ]);
+                }
             }
         } catch (err) {
             setError(err.message || "Unable to load active Fleet assignments.");
@@ -59,29 +320,67 @@ export default function LoadOptimizationPage() {
         }
     }
 
-    useEffect(() => { refreshAssignments(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+    useEffect(() => {
+        refreshAssignments();
+    }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
     async function chooseAssignment(key) {
         setSelectedKey(key);
+        setExtraBookingId("");
         setRuns([]);
         setResponse(null);
         setRunId(null);
         setMessage("");
         setError("");
-        if (!key) return;
+        if (!key) {
+            setBookingPackages([]);
+            return;
+        }
 
-        const item = assignments.find(x => `${x.shipmentId}:${x.vehicleId}` === key);
+        const item = assignments.find(
+            (x) => `${x.shipmentId}:${x.vehicleId}` === key
+        );
         if (!item) return;
 
-        setHistoryLoading(true);
-        try {
-            const history = await loadOptimizationService.getShipmentRuns(item.shipmentId);
-            setRuns(Array.isArray(history) ? history : []);
-        } catch (err) {
-            setError(err.message || "Unable to load saved optimization runs.");
-        } finally {
-            setHistoryLoading(false);
+        if (!item.packages?.length) {
+            const matchedBooking = bookingsMap[item.trackingNumber] || null;
+            setBookingPackages([createPackageFromBooking(1, item, matchedBooking)]);
+        } else {
+            setBookingPackages([]);
         }
+
+        await loadHistoryForShipment(item.shipmentId);
+    }
+
+    function mergeBookingIntoLoad() {
+        if (!extraBookingId) return;
+        const booking = bookingsMap[extraBookingId];
+        if (!booking) return;
+
+        setBookingPackages((prev) =>
+            sortPackagesForTransit([
+                ...prev,
+                createPackageFromBooking(prev.length + 1, selected || {}, booking)
+            ])
+        );
+        setExtraBookingId("");
+    }
+
+    function updatePackageDimension(id, field, value) {
+        setBookingPackages((prev) =>
+            prev.map((pkg) => {
+                if (pkg.id !== id) return pkg;
+                const updated = { ...pkg, [field]: value };
+                persistInlineSpecs(updated.packageCode, updated);
+                return updated;
+            })
+        );
+    }
+
+    function removeBookingPackage(id) {
+        setBookingPackages((prev) =>
+            prev.length > 1 ? prev.filter((pkg) => pkg.id !== id) : prev
+        );
     }
 
     async function runOptimization() {
@@ -91,23 +390,65 @@ export default function LoadOptimizationPage() {
         setMessage("");
         setResponse(null);
         setRunId(null);
-        try {
-            const payload = await loadOptimizationService.optimizeShipment(
-                selected.shipmentId, selected.vehicleId
-            );
-            const result = normalizeResult(payload);
-            if (!result) throw new Error("The optimization API returned an empty result.");
-            setResponse(result);
-            setRunId(payload.optimizationRunId ?? null);
-            setMessage(result.isFeasible
-                ? "3D loading plan generated and saved."
-                : "Partial loading plan saved. Review unplaced cargo.");
 
-            const history = await loadOptimizationService.getShipmentRuns(selected.shipmentId);
-            setRuns(Array.isArray(history) ? history : []);
+        try {
+            if (hasSavedPackages && !isConsolidated) {
+                const payload = await loadOptimizationService.optimizeShipment(
+                    selected.shipmentId,
+                    selected.vehicleId
+                );
+                const result = normalizeResult(payload);
+                if (!result)
+                    throw new Error("The optimization API returned an empty result.");
+                setResponse(result);
+                setRunId(payload.optimizationRunId ?? null);
+                setMessage(
+                    result.isFeasible
+                        ? "3D loading plan generated and saved."
+                        : "Partial loading plan saved. Review unplaced cargo."
+                );
+
+                await loadHistoryForShipment(selected.shipmentId);
+            } else {
+                const orderedPackages = sortPackagesForTransit(bookingPackages);
+                orderedPackages.forEach((p) => persistInlineSpecs(p.packageCode, p));
+
+                const manualRequest = {
+                    vehicleLengthCm: Number(selected.lengthCm),
+                    vehicleWidthCm: Number(selected.widthCm),
+                    vehicleHeightCm: Number(selected.heightCm),
+                    maxPayloadKg: Number(selected.capacityKg),
+                    packages: orderedPackages.map((p, idx) => ({
+                        packageId: p.packageCode?.trim() || `PKG-${idx + 1}`,
+                        description: `${p.description?.trim() || `Cargo ${idx + 1}`} [${p.packageCode}] (${p.priority})`,
+                        quantity: Number(p.quantity),
+                        lengthCm: Number(p.lengthCm),
+                        widthCm: Number(p.widthCm),
+                        heightCm: Number(p.heightCm),
+                        weightKg: Number(p.weightKg),
+                        isFragile: Boolean(p.isFragile)
+                    }))
+                };
+
+                const payload = await loadOptimizationService.optimize(manualRequest);
+                const result = normalizeResult(payload);
+                if (!result)
+                    throw new Error("The optimization API returned an empty result.");
+                setResponse(result);
+                setRunId(null);
+                setMessage(
+                    result.isFeasible
+                        ? "3D multi-cargo loading plan generated (ordered by priority & delivery sequence)."
+                        : "Partial 3D loading simulation generated. Review unplaced cargo."
+                );
+            }
         } catch (err) {
-            if (err.status === 401) setError("Your session has expired. Please sign in again.");
-            else if (err.status === 403) setError("You do not have permission to run cargo optimization.");
+            if (err.status === 401)
+                setError("Your session has expired. Please sign in again.");
+            else if (err.status === 403)
+                setError(
+                    "You do not have permission to run cargo optimization."
+                );
             else setError(err.message || "Unable to optimize this shipment.");
         } finally {
             setRunning(false);
@@ -133,194 +474,847 @@ export default function LoadOptimizationPage() {
     }
 
     const dimensions = selected
-        ? `${selected.lengthCm ?? "—"} × ${selected.widthCm ?? "—"} × ${selected.heightCm ?? "—"} cm`
+        ? `${selected.lengthCm ?? "—"} × ${selected.widthCm ?? "—"} × ${
+              selected.heightCm ?? "—"
+          } cm`
         : "—";
-    const vehicleReady = selected &&
+
+    const vehicleReady =
+        selected &&
         Number(selected.lengthCm) > 0 &&
         Number(selected.widthCm) > 0 &&
         Number(selected.heightCm) > 0 &&
         Number(selected.capacityKg) > 0;
 
     return (
-        <section className="module-page load-optimization-page">
-            <div className="load-page-heading">
+        <section className="module-page lo-page">
+            <div className="page-heading-row">
                 <div>
-                    <div className="load-eyebrow">QUBRIQ INTELLIGENCE / FLEET</div>
-                    <h1>3D Cargo Optimization</h1>
-                    <p>Optimize registered shipment packages using the shared loading dimensions stored in Fleet Management.</p>
+                    <h1>3D Load Optimization</h1>
+                    <p>
+                        Simulate multi-cargo spatial packing ordered by shipment
+                        priority and transit delivery sequence.
+                    </p>
                 </div>
-                <div className="load-engine-tag"><span />Extreme Point 3D Engine</div>
-            </div>
 
-            {error && <div className="load-alert load-alert-error" role="alert">{error}</div>}
-            {message && <div className="load-alert load-alert-success" role="status">{message}</div>}
-
-            <div className="load-section-card db-optimization-panel">
-                <div className="load-section-heading">
-                    <div><span className="load-step">01</span><h2>Fleet assignment</h2></div>
-                    <button type="button" className="load-add-button" onClick={refreshAssignments} disabled={loading || running}>
+                <div className="page-actions">
+                    <span className="lo-engine-pill">
+                        <span className="lo-engine-dot" />
+                        Extreme Point 3D Solver
+                    </span>
+                    <button
+                        type="button"
+                        className="button-secondary"
+                        onClick={refreshAssignments}
+                        disabled={loading || running}
+                    >
                         {loading ? "Refreshing..." : "Refresh"}
                     </button>
+                    {selected && (
+                        <button
+                            type="button"
+                            className="button-primary"
+                            onClick={runOptimization}
+                            disabled={running || !vehicleReady || !packagesReady}
+                        >
+                            {running
+                                ? "Calculating 3D Load..."
+                                : "Run 3D Optimization"}
+                        </button>
+                    )}
                 </div>
-                <p className="load-helper">
-                    Select an active shipment and its assigned vehicle. The optimizer reads vehicle
-                    dimensions and payload from Fleet and package details from the shipment.
-                </p>
-                <label className="db-assignment-field">
-                    Shipment / assigned vehicle
-                    <select value={selectedKey} onChange={e => chooseAssignment(e.target.value)} disabled={loading || !assignments.length}>
-                        <option value="">{loading ? "Loading assignments..." : "Select an active assignment"}</option>
-                        {assignments.map(x => (
-                            <option key={`${x.shipmentId}:${x.vehicleId}`} value={`${x.shipmentId}:${x.vehicleId}`}>
-                                {x.trackingNumber} · {x.origin} → {x.destination} · {x.registrationNumber}
+            </div>
+
+            {error && (
+                <div className="lo-alert lo-alert-error" role="alert">
+                    <span>{error}</span>
+                    <button
+                        type="button"
+                        className="lo-alert-dismiss"
+                        onClick={() => setError("")}
+                        aria-label="Dismiss error"
+                    >
+                        ✕
+                    </button>
+                </div>
+            )}
+
+            {message && (
+                <div className="lo-alert lo-alert-success" role="status">
+                    <span>{message}</span>
+                    <button
+                        type="button"
+                        className="lo-alert-dismiss"
+                        onClick={() => setMessage("")}
+                        aria-label="Dismiss message"
+                    >
+                        ✕
+                    </button>
+                </div>
+            )}
+
+            {/* Step 01: Fleet Assignment Selector */}
+            <div className="dashboard-card lo-card">
+                <div className="lo-card-header">
+                    <div className="lo-title-group">
+                        <span className="lo-step-badge">01</span>
+                        <div>
+                            <h2>Fleet Assignment Selection</h2>
+                            <p>
+                                Select an active vehicle assignment as the
+                                primary carrier for this route.
+                            </p>
+                        </div>
+                    </div>
+                    <span className="lo-meta-chip">
+                        {assignments.length} active assignment
+                        {assignments.length === 1 ? "" : "s"}
+                    </span>
+                </div>
+
+                <div className="lo-selector-row">
+                    <label className="lo-field">
+                        <span>Primary Shipment / Assigned Vehicle</span>
+                        <select
+                            value={selectedKey}
+                            onChange={(e) => chooseAssignment(e.target.value)}
+                            disabled={loading || !assignments.length}
+                        >
+                            <option value="">
+                                {loading
+                                    ? "Loading assignments..."
+                                    : "Choose an active shipment assignment..."}
                             </option>
-                        ))}
-                    </select>
-                </label>
+                            {assignments.map((x) => (
+                                <option
+                                    key={`${x.shipmentId}:${x.vehicleId}`}
+                                    value={`${x.shipmentId}:${x.vehicleId}`}
+                                >
+                                    {x.trackingNumber} · {x.origin} →{" "}
+                                    {x.destination} · {x.registrationNumber}
+                                </option>
+                            ))}
+                        </select>
+                    </label>
+                </div>
 
                 {!loading && assignments.length === 0 && (
-                    <div className="db-empty-state">
+                    <div className="dashboard-empty lo-empty-box">
+                        <div className="empty-symbol" aria-hidden="true">
+                            ⬡
+                        </div>
                         <strong>No active Fleet assignments</strong>
-                        <span>Assign a confirmed shipment, driver and vehicle in Fleet & Capacity Planning first.</span>
+                        <span>
+                            Assign a confirmed shipment, driver, and vehicle in
+                            Fleet & Capacity Planning first.
+                        </span>
                     </div>
                 )}
 
                 {selected && (
                     <>
-                        <div className="db-vehicle-summary">
-                            <div><span>Vehicle</span><strong>{selected.registrationNumber}</strong></div>
-                            <div><span>Type</span><strong>{selected.vehicleType || "—"}</strong></div>
-                            <div><span>Loading space (L × W × H)</span><strong>{dimensions}</strong></div>
-                            <div><span>Maximum payload</span><strong>{number(selected.capacityKg, 2)} kg</strong></div>
+                        <div className="lo-spec-strip">
+                            <div className="lo-spec-item">
+                                <span>Assigned Vehicle</span>
+                                <strong>{selected.registrationNumber}</strong>
+                            </div>
+                            <div className="lo-spec-item">
+                                <span>Vehicle Type</span>
+                                <strong>{selected.vehicleType || "—"}</strong>
+                            </div>
+                            <div className="lo-spec-item">
+                                <span>Cargo Bay (L × W × H)</span>
+                                <strong>{dimensions}</strong>
+                            </div>
+                            <div className="lo-spec-item">
+                                <span>Max Payload Capacity</span>
+                                <strong>
+                                    {number(selected.capacityKg, 2)} kg
+                                </strong>
+                            </div>
                         </div>
+
                         {!vehicleReady && (
-                            <div className="load-alert load-alert-error">
-                                Vehicle loading dimensions or payload are missing. Update this vehicle in Fleet Management.
+                            <div
+                                className="lo-alert lo-alert-error"
+                                role="alert"
+                            >
+                                Vehicle loading dimensions or payload capacity
+                                are missing. Update this vehicle in Fleet
+                                Management before running optimization.
                             </div>
                         )}
                     </>
                 )}
             </div>
 
+            {/* Step 02 & 03: Packages & Saved Runs */}
             {selected && (
-                <>
-                    <div className="load-section-card">
-                        <div className="load-section-heading">
-                            <div><span className="load-step">02</span><h2>Registered shipment packages</h2></div>
-                            <span className="load-unit-note">{selected.packages?.length || 0} groups · {totalUnits} units</span>
+                <div className="lo-two-col">
+                    <div className="dashboard-card lo-card">
+                        <div className="lo-card-header">
+                            <div className="lo-title-group">
+                                <span className="lo-step-badge">02</span>
+                                <div>
+                                    <h2>Consolidated Cargo Manifest</h2>
+                                    <p>
+                                        Booked shipments queued on this vehicle
+                                        and ordered by priority & delivery
+                                        schedule.
+                                    </p>
+                                </div>
+                            </div>
+                            <span className="lo-meta-chip">
+                                {activePackages.length} booking
+                                {activePackages.length === 1 ? "" : "s"} ·{" "}
+                                {totalUnits} units ({number(totalCargoWeight, 1)}{" "}
+                                kg)
+                            </span>
                         </div>
-                        <p className="load-helper">
-                            These are saved package records. Edit dimensions, quantity or fragile handling in the shipment details workflow.
-                        </p>
-                        <div className="load-table-wrap">
-                            <table className="load-placement-table db-package-table">
-                                <thead><tr><th>Package</th><th>Category</th><th>Quantity</th><th>Dimensions (L × W × H)</th><th>Unit weight</th><th>Handling</th></tr></thead>
-                                <tbody>
-                                    {(selected.packages || []).map(p => (
-                                        <tr key={p.id}>
-                                            <td><strong>{p.packageCode || `PKG-${p.id}`}</strong><small>{p.description}</small></td>
-                                            <td>{p.category || "—"}</td>
-                                            <td>{p.quantity}</td>
-                                            <td>{p.lengthCm} × {p.widthCm} × {p.heightCm} cm</td>
-                                            <td>{p.weightKg} kg</td>
-                                            <td>{p.isFragile ? "Fragile" : "Standard"}</td>
-                                        </tr>
-                                    ))}
-                                    {!selected.packages?.length && <tr><td colSpan="6">No package records. Add package groups before optimization.</td></tr>}
-                                </tbody>
-                            </table>
-                        </div>
-                        <div className="db-optimization-actions">
-                            <button type="button" className="load-run-button" onClick={runOptimization}
-                                disabled={running || !vehicleReady || !selected.packages?.length}>
-                                {running ? "Calculating 3D load..." : "Run 3D cargo optimization"}
-                            </button>
-                        </div>
-                    </div>
 
-                    <div className="load-section-card db-history">
-                        <div className="load-section-heading">
-                            <div><span className="load-step">03</span><h2>Saved optimization runs</h2></div>
-                            <span className="load-unit-note">{historyLoading ? "Loading..." : `${runs.length} runs`}</span>
-                        </div>
-                        {runs.length ? (
-                            <div className="load-table-wrap">
-                                <table className="load-placement-table">
-                                    <thead><tr><th>Run</th><th>Created</th><th>Status</th><th>Placed</th><th>Space</th><th>Payload</th><th /></tr></thead>
+                        {!hasSavedPackages && sameDestinationBookings.length > 0 && (
+                            <div className="lo-match-banner">
+                                <div className="lo-match-info">
+                                    <strong>
+                                        Same-Destination Cargo Available (
+                                        {selected.destination})
+                                    </strong>
+                                    <span>
+                                        {sameDestinationBookings.length}{" "}
+                                        additional booking
+                                        {sameDestinationBookings.length === 1
+                                            ? ""
+                                            : "s"}{" "}
+                                        heading to {selected.destination} can be
+                                        consolidated onto{" "}
+                                        {selected.registrationNumber}:
+                                    </span>
+                                </div>
+                                <div className="lo-match-chips">
+                                    {sameDestinationBookings.map((b) => {
+                                        const fitsWeight =
+                                            totalCargoWeight +
+                                                Number(b.weight || 0) <=
+                                            Number(selected.capacityKg || 0);
+                                        return (
+                                            <button
+                                                key={b.bookingId}
+                                                type="button"
+                                                className="lo-match-chip-btn"
+                                                onClick={() => {
+                                                    setBookingPackages((prev) =>
+                                                        sortPackagesForTransit([
+                                                            ...prev,
+                                                            createPackageFromBooking(
+                                                                prev.length + 1,
+                                                                selected,
+                                                                b
+                                                            )
+                                                        ])
+                                                    );
+                                                }}
+                                            >
+                                                + Add {b.bookingId} (
+                                                {b.cargoName} · {b.weight} kg ·{" "}
+                                                {b.priority})
+                                                {!fitsWeight
+                                                    ? " [Exceeds Payload]"
+                                                    : ""}
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                            </div>
+                        )}
+
+                        {!hasSavedPackages &&
+                            (sameDestinationBookings.length > 0 ||
+                                otherBookings.length > 0) && (
+                                <div className="lo-consolidate-bar">
+                                    <select
+                                        value={extraBookingId}
+                                        onChange={(e) =>
+                                            setExtraBookingId(e.target.value)
+                                        }
+                                        aria-label="Add another booking to this vehicle"
+                                    >
+                                        <option value="">
+                                            + Consolidate another booking onto{" "}
+                                            {selected.registrationNumber}...
+                                        </option>
+                                        {sameDestinationBookings.length > 0 && (
+                                            <optgroup
+                                                label={`Same Destination (${selected.destination})`}
+                                            >
+                                                {sameDestinationBookings.map(
+                                                    (b) => (
+                                                        <option
+                                                            key={b.bookingId}
+                                                            value={b.bookingId}
+                                                        >
+                                                            {b.bookingId} ·{" "}
+                                                            {b.cargoName} (
+                                                            {b.weight} kg ·{" "}
+                                                            {b.priority})
+                                                        </option>
+                                                    )
+                                                )}
+                                            </optgroup>
+                                        )}
+                                        {otherBookings.length > 0 && (
+                                            <optgroup label="Other Active Bookings">
+                                                {otherBookings.map((b) => (
+                                                    <option
+                                                        key={b.bookingId}
+                                                        value={b.bookingId}
+                                                    >
+                                                        {b.bookingId} ·{" "}
+                                                        {b.cargoName} (
+                                                        {b.weight} kg ·{" "}
+                                                        {b.pickupLocation} →{" "}
+                                                        {b.deliveryLocation})
+                                                    </option>
+                                                ))}
+                                            </optgroup>
+                                        )}
+                                    </select>
+                                    <button
+                                        type="button"
+                                        className="button-secondary"
+                                        disabled={!extraBookingId}
+                                        onClick={mergeBookingIntoLoad}
+                                    >
+                                        Add to Vehicle
+                                    </button>
+                                </div>
+                            )}
+
+                        {hasSavedPackages ? (
+                            <div className="activity-table-wrap">
+                                <table className="activity-table lo-table">
+                                    <thead>
+                                        <tr>
+                                            <th>Package</th>
+                                            <th>Category</th>
+                                            <th>Qty</th>
+                                            <th>Dimensions (L×W×H)</th>
+                                            <th>Unit Wt.</th>
+                                            <th>Handling</th>
+                                        </tr>
+                                    </thead>
                                     <tbody>
-                                        {runs.map(r => (
-                                            <tr key={r.id}>
-                                                <td>#{r.id}</td>
-                                                <td>{r.createdAtUtc ? new Date(r.createdAtUtc).toLocaleString() : "—"}</td>
-                                                <td>{r.status}</td>
-                                                <td>{r.placedPackages} / {r.totalPackages}</td>
-                                                <td>{number(r.volumeUtilizationPercent)}%</td>
-                                                <td>{number(r.weightUtilizationPercent ?? r.payloadUtilizationPercent)}%</td>
-                                                <td><button type="button" className="load-add-button" disabled={openingRunId !== null} onClick={() => openRun(r.id)}>{openingRunId === r.id ? "Opening..." : "View"}</button></td>
+                                        {selected.packages.map((p) => (
+                                            <tr key={p.id}>
+                                                <td>
+                                                    <div className="lo-pkg-cell">
+                                                        <strong>
+                                                            {p.packageCode ||
+                                                                `PKG-${p.id}`}
+                                                        </strong>
+                                                        {p.description && (
+                                                            <small>
+                                                                {p.description}
+                                                            </small>
+                                                        )}
+                                                    </div>
+                                                </td>
+                                                <td>{p.category || "—"}</td>
+                                                <td>
+                                                    <strong>
+                                                        {p.quantity}
+                                                    </strong>
+                                                </td>
+                                                <td>
+                                                    {p.lengthCm} × {p.widthCm} ×{" "}
+                                                    {p.heightCm} cm
+                                                </td>
+                                                <td>{p.weightKg} kg</td>
+                                                <td>
+                                                    <span
+                                                        className={`lo-badge ${
+                                                            p.isFragile
+                                                                ? "lo-badge-fragile"
+                                                                : "lo-badge-neutral"
+                                                        }`}
+                                                    >
+                                                        {p.isFragile
+                                                            ? "Fragile"
+                                                            : "Standard"}
+                                                    </span>
+                                                </td>
                                             </tr>
                                         ))}
                                     </tbody>
                                 </table>
                             </div>
-                        ) : <p className="load-no-items">{historyLoading ? "Retrieving saved runs..." : "No saved optimization runs for this shipment."}</p>}
+                        ) : (
+                            <>
+                                {missingDimensions && (
+                                    <div
+                                        className="lo-alert lo-alert-error"
+                                        role="alert"
+                                    >
+                                        A booked shipment was created without
+                                        box dimensions. Fill in its L × W × H
+                                        (cm) directly in the table row below to
+                                        unlock 3D optimization.
+                                    </div>
+                                )}
+
+                                <div className="activity-table-wrap">
+                                    <table className="activity-table lo-table">
+                                        <thead>
+                                            <tr>
+                                                <th>Seq</th>
+                                                <th>Booking / Cargo</th>
+                                                <th>Priority</th>
+                                                <th>Qty</th>
+                                                <th>Dimensions (L×W×H)</th>
+                                                <th>Unit Wt.</th>
+                                                <th></th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            {bookingPackages.map((pkg, idx) => (
+                                                <tr key={pkg.id}>
+                                                    <td>
+                                                        <span className="lo-seq-pill">
+                                                            #{idx + 1}
+                                                        </span>
+                                                    </td>
+                                                    <td>
+                                                        <div className="lo-pkg-cell">
+                                                            <strong>
+                                                                {pkg.packageCode}
+                                                            </strong>
+                                                            <small>
+                                                                {pkg.description}
+                                                            </small>
+                                                        </div>
+                                                    </td>
+                                                    <td>{pkg.priority}</td>
+                                                    <td>
+                                                        <strong>
+                                                            {pkg.quantity || "—"}
+                                                        </strong>
+                                                    </td>
+                                                    <td>
+                                                        {pkg.hasRecordedDims ? (
+                                                            `${pkg.lengthCm} × ${pkg.widthCm} × ${pkg.heightCm} cm`
+                                                        ) : (
+                                                            <div className="lo-inline-dims">
+                                                                <input
+                                                                    type="number"
+                                                                    min="1"
+                                                                    step="0.01"
+                                                                    placeholder="L"
+                                                                    aria-label="Length cm"
+                                                                    value={pkg.lengthCm}
+                                                                    onChange={(e) =>
+                                                                        updatePackageDimension(
+                                                                            pkg.id,
+                                                                            "lengthCm",
+                                                                            e.target.value
+                                                                        )
+                                                                    }
+                                                                />
+                                                                <span>×</span>
+                                                                <input
+                                                                    type="number"
+                                                                    min="1"
+                                                                    step="0.01"
+                                                                    placeholder="W"
+                                                                    aria-label="Width cm"
+                                                                    value={pkg.widthCm}
+                                                                    onChange={(e) =>
+                                                                        updatePackageDimension(
+                                                                            pkg.id,
+                                                                            "widthCm",
+                                                                            e.target.value
+                                                                        )
+                                                                    }
+                                                                />
+                                                                <span>×</span>
+                                                                <input
+                                                                    type="number"
+                                                                    min="1"
+                                                                    step="0.01"
+                                                                    placeholder="H"
+                                                                    aria-label="Height cm"
+                                                                    value={pkg.heightCm}
+                                                                    onChange={(e) =>
+                                                                        updatePackageDimension(
+                                                                            pkg.id,
+                                                                            "heightCm",
+                                                                            e.target.value
+                                                                        )
+                                                                    }
+                                                                />
+                                                            </div>
+                                                        )}
+                                                    </td>
+                                                    <td>
+                                                        {pkg.weightKg > 0
+                                                            ? `${pkg.weightKg} kg`
+                                                            : "—"}
+                                                    </td>
+                                                    <td>
+                                                        {bookingPackages.length >
+                                                            1 && (
+                                                            <button
+                                                                type="button"
+                                                                className="lo-remove-btn"
+                                                                onClick={() =>
+                                                                    removeBookingPackage(
+                                                                        pkg.id
+                                                                    )
+                                                                }
+                                                            >
+                                                                Remove
+                                                            </button>
+                                                        )}
+                                                    </td>
+                                                </tr>
+                                            ))}
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </>
+                        )}
+
+                        <div className="lo-card-footer">
+                            <button
+                                type="button"
+                                className="button-primary"
+                                onClick={runOptimization}
+                                disabled={
+                                    running || !vehicleReady || !packagesReady
+                                }
+                            >
+                                {running
+                                    ? "Calculating 3D Load..."
+                                    : "Run 3D Cargo Optimization"}
+                            </button>
+                        </div>
                     </div>
-                </>
+
+                    <div className="dashboard-card lo-card">
+                        <div className="lo-card-header">
+                            <div className="lo-title-group">
+                                <span className="lo-step-badge">03</span>
+                                <div>
+                                    <h2>Saved Optimization Runs</h2>
+                                    <p>
+                                        Previously computed packing layouts for
+                                        this shipment.
+                                    </p>
+                                </div>
+                            </div>
+                            <span className="lo-meta-chip">
+                                {historyLoading
+                                    ? "Loading..."
+                                    : `${runs.length} saved`}
+                            </span>
+                        </div>
+
+                        {runs.length ? (
+                            <div className="activity-table-wrap">
+                                <table className="activity-table lo-table">
+                                    <thead>
+                                        <tr>
+                                            <th>Run</th>
+                                            <th>Created</th>
+                                            <th>Status</th>
+                                            <th>Placed</th>
+                                            <th>Vol.</th>
+                                            <th>Payload</th>
+                                            <th>Action</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        {runs.map((r) => (
+                                            <tr
+                                                key={r.id}
+                                                className={
+                                                    runId === r.id
+                                                        ? "lo-row-active"
+                                                        : ""
+                                                }
+                                            >
+                                                <td>
+                                                    <span className="lo-id-tag">
+                                                        #{r.id}
+                                                    </span>
+                                                </td>
+                                                <td>
+                                                    {r.createdAtUtc
+                                                        ? new Date(
+                                                              r.createdAtUtc
+                                                          ).toLocaleDateString(
+                                                              [],
+                                                              {
+                                                                  day: "2-digit",
+                                                                  month: "short",
+                                                                  hour: "2-digit",
+                                                                  minute: "2-digit"
+                                                              }
+                                                          )
+                                                        : "—"}
+                                                </td>
+                                                <td>
+                                                    <span
+                                                        className={`lo-badge ${
+                                                            r.status ===
+                                                            "Feasible"
+                                                                ? "lo-badge-feasible"
+                                                                : "lo-badge-partial"
+                                                        }`}
+                                                    >
+                                                        {r.status}
+                                                    </span>
+                                                </td>
+                                                <td>
+                                                    {r.placedPackages} /{" "}
+                                                    {r.totalPackages}
+                                                </td>
+                                                <td>
+                                                    {number(
+                                                        r.volumeUtilizationPercent
+                                                    )}
+                                                    %
+                                                </td>
+                                                <td>
+                                                    {number(
+                                                        r.weightUtilizationPercent ??
+                                                            r.payloadUtilizationPercent
+                                                    )}
+                                                    %
+                                                </td>
+                                                <td>
+                                                    <button
+                                                        type="button"
+                                                        className="lo-action-btn"
+                                                        disabled={
+                                                            openingRunId !==
+                                                            null
+                                                        }
+                                                        onClick={() =>
+                                                            openRun(r.id)
+                                                        }
+                                                    >
+                                                        {openingRunId === r.id
+                                                            ? "Opening..."
+                                                            : "Inspect"}
+                                                    </button>
+                                                </td>
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table>
+                            </div>
+                        ) : (
+                            <div className="dashboard-empty lo-empty-box">
+                                <span>
+                                    {historyLoading
+                                        ? "Retrieving saved optimization runs..."
+                                        : "No saved optimization runs yet. Click Run 3D Cargo Optimization to generate one."}
+                                </span>
+                            </div>
+                        )}
+                    </div>
+                </div>
             )}
 
+            {/* Step 04: 3D Packing Visualization & Placement Output */}
             {response && (
-                <div className="load-results">
-                    <div className="load-section-heading load-results-heading">
-                        <div><span className="load-step">04</span><h2>Optimization result{runId ? ` · Run #${runId}` : ""}</h2></div>
-                        <span className={`load-result-status ${response.isFeasible ? "feasible" : "partial"}`}>
-                            {response.status || (response.isFeasible ? "Feasible" : "Partial load")}
+                <div className="lo-results">
+                    <div className="lo-results-banner">
+                        <div className="lo-title-group">
+                            <span className="lo-step-badge">04</span>
+                            <div>
+                                <h2>
+                                    Optimization Result
+                                    {runId ? ` · Run #${runId}` : ""}
+                                </h2>
+                                <p>
+                                    3D coordinate placement plan and container
+                                    utilization metrics.
+                                </p>
+                            </div>
+                        </div>
+
+                        <span
+                            className={`lo-badge lo-badge-lg ${
+                                response.isFeasible
+                                    ? "lo-badge-feasible"
+                                    : "lo-badge-partial"
+                            }`}
+                        >
+                            {response.status ||
+                                (response.isFeasible
+                                    ? "Feasible Load"
+                                    : "Partial Load")}
                         </span>
                     </div>
-                    <div className="load-metrics-grid">
-                        <Metric label="Packages placed" value={`${response.placedPackages ?? 0} / ${response.totalPackages ?? 0}`} />
-                        <Metric label="Space utilization" value={number(response.volumeUtilizationPercent)} suffix="%" />
-                        <Metric label="Payload utilization" value={number(response.payloadUtilizationPercent ?? response.weightUtilizationPercent)} suffix="%" />
-                        <Metric label="Remaining payload" value={number(response.remainingPayloadKg)} suffix=" kg" />
+
+                    <div className="lo-metrics-grid">
+                        <Metric
+                            label="Packages Placed"
+                            value={`${response.placedPackages ?? 0} / ${
+                                response.totalPackages ?? 0
+                            }`}
+                            sub="Units packed into bay"
+                        />
+                        <Metric
+                            label="Volume Utilization"
+                            value={number(response.volumeUtilizationPercent)}
+                            suffix="%"
+                            tone="lo-text-blue"
+                            sub="Cubic space efficiency"
+                        />
+                        <Metric
+                            label="Payload Utilization"
+                            value={number(
+                                response.payloadUtilizationPercent ??
+                                    response.weightUtilizationPercent
+                            )}
+                            suffix="%"
+                            sub="Weight capacity used"
+                        />
+                        <Metric
+                            label="Remaining Payload"
+                            value={number(response.remainingPayloadKg)}
+                            suffix=" kg"
+                            tone="lo-text-green"
+                            sub="Available weight margin"
+                        />
                     </div>
-                    <div className="load-visual-card">
-                        <div className="load-visual-heading">
-                            <div><h2>Interactive 3D loading arrangement</h2><p>Drag to rotate · Scroll to zoom</p></div>
-                            <span>{response.placements?.length || 0} placements</span>
+
+                    <div className="dashboard-card lo-visual-card">
+                        <div className="lo-visual-header">
+                            <div>
+                                <h3>Interactive 3D Loading Arrangement</h3>
+                                <p>
+                                    Drag to orbit · Scroll to zoom · Right-drag
+                                    to pan
+                                </p>
+                            </div>
+                            <span className="lo-meta-chip">
+                                {response.placements?.length || 0} placed
+                                units
+                            </span>
                         </div>
                         <LoadScene3D response={response} />
                     </div>
-                    <div className="load-detail-grid">
-                        <div className="load-detail-card">
-                            <h3>Unplaced packages</h3>
+
+                    <div className="lo-detail-grid">
+                        <div className="dashboard-card lo-card">
+                            <div className="lo-card-header">
+                                <h3>Unplaced Cargo Units</h3>
+                                <span className="lo-meta-chip">
+                                    {response.unplacedItems?.length || 0} items
+                                </span>
+                            </div>
                             {response.unplacedItems?.length ? (
-                                <div className="load-unplaced-list">
+                                <div className="lo-unplaced-list">
                                     {response.unplacedItems.map((x, i) => (
-                                        <div className="load-unplaced-item" key={`${x.packageId}-${x.unitNumber}-${i}`}>
-                                            <strong>{x.description || x.packageId} · Unit {x.unitNumber}</strong><span>{x.reason}</span>
+                                        <div
+                                            className="lo-unplaced-item"
+                                            key={`${x.packageId}-${x.unitNumber}-${i}`}
+                                        >
+                                            <strong>
+                                                {x.description || x.packageId} ·
+                                                Unit {x.unitNumber}
+                                            </strong>
+                                            <span>{x.reason}</span>
                                         </div>
                                     ))}
                                 </div>
-                            ) : <p className="load-no-items">All package units were placed.</p>}
+                            ) : (
+                                <p className="lo-muted-note">
+                                    All registered package units fit within the
+                                    assigned vehicle space.
+                                </p>
+                            )}
                         </div>
-                        <div className="load-detail-card">
-                            <h3>Optimization warnings</h3>
-                            {response.warnings?.length ? <ul className="load-warning-list">{response.warnings.map((w, i) => <li key={i}>{w}</li>)}</ul> : <p className="load-no-items">No warnings reported.</p>}
+
+                        <div className="dashboard-card lo-card">
+                            <div className="lo-card-header">
+                                <h3>Solver Warnings & Constraints</h3>
+                                <span className="lo-meta-chip">
+                                    {response.warnings?.length || 0} notices
+                                </span>
+                            </div>
+                            {response.warnings?.length ? (
+                                <ul className="lo-warning-list">
+                                    {response.warnings.map((w, i) => (
+                                        <li key={i}>{w}</li>
+                                    ))}
+                                </ul>
+                            ) : (
+                                <p className="lo-muted-note">
+                                    No weight, fragility, or orientation
+                                    warnings reported.
+                                </p>
+                            )}
                         </div>
                     </div>
-                    <div className="load-detail-card load-placement-card">
-                        <h3>Package placement coordinates</h3>
-                        <div className="load-table-wrap">
-                            <table className="load-placement-table">
-                                <thead><tr><th>Package</th><th>Unit</th><th>Position X / Y / Z</th><th>Placed dimensions L / W / H</th><th>Weight</th><th>Orientation</th></tr></thead>
+
+                    <div className="dashboard-card lo-card">
+                        <div className="lo-card-header">
+                            <h3>Package Placement Coordinates (X / Y / Z)</h3>
+                            <span className="lo-meta-chip">
+                                Loading sequence
+                            </span>
+                        </div>
+
+                        <div className="activity-table-wrap">
+                            <table className="activity-table lo-table">
+                                <thead>
+                                    <tr>
+                                        <th>Package</th>
+                                        <th>Unit</th>
+                                        <th>Position (X / Y / Z)</th>
+                                        <th>Oriented Dimensions (L × W × H)</th>
+                                        <th>Weight</th>
+                                        <th>Orientation</th>
+                                    </tr>
+                                </thead>
                                 <tbody>
                                     {(response.placements || []).map((x, i) => (
-                                        <tr key={`${x.packageId}-${x.unitNumber}-${i}`}>
-                                            <td>{x.description || x.packageId}</td><td>{x.unitNumber}</td>
-                                            <td>{x.x} / {x.y} / {x.z} cm</td>
-                                            <td>{x.lengthCm} × {x.widthCm} × {x.heightCm} cm</td>
-                                            <td>{x.weightKg} kg</td><td>{x.orientation}</td>
+                                        <tr
+                                            key={`${x.packageId}-${x.unitNumber}-${i}`}
+                                        >
+                                            <td>
+                                                <strong>
+                                                    {x.description ||
+                                                        x.packageId}
+                                                </strong>
+                                            </td>
+                                            <td>#{x.unitNumber}</td>
+                                            <td>
+                                                <span className="lo-id-tag">
+                                                    {x.x} / {x.y} / {x.z} cm
+                                                </span>
+                                            </td>
+                                            <td>
+                                                {x.lengthCm} × {x.widthCm} ×{" "}
+                                                {x.heightCm} cm
+                                            </td>
+                                            <td>{x.weightKg} kg</td>
+                                            <td>{x.orientation}</td>
                                         </tr>
                                     ))}
-                                    {!response.placements?.length && <tr><td colSpan="6">No packages were placed.</td></tr>}
+                                    {!response.placements?.length && (
+                                        <tr>
+                                            <td
+                                                colSpan="6"
+                                                className="lo-table-empty"
+                                            >
+                                                No packages were placed.
+                                            </td>
+                                        </tr>
+                                    )}
                                 </tbody>
                             </table>
                         </div>

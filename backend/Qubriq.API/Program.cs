@@ -35,7 +35,9 @@ builder.Services.AddDbContext<QubriqDbContext>(options =>
 // ==========================================
 // APPLICATION SERVICES
 // ==========================================
-
+builder.Services.AddScoped<Qubriq.API.Services.PredictiveIntelligence.PredictiveIntelligenceService>();
+builder.Services.AddScoped<Qubriq.API.Services.PredictiveIntelligence.PredictiveSeedService>();
+builder.Services.AddHostedService<Qubriq.API.Services.PredictiveIntelligence.PredictionMonitorBackgroundService>();
 builder.Services.AddScoped<AuthService>();
     builder.Services.AddScoped<RegistrationPolicyService>();
 builder.Services.AddScoped<ILoadOptimizationService, LoadOptimizationService>();
@@ -171,6 +173,16 @@ builder.Services.AddCors(options =>
 // ==========================================
 
 var app = builder.Build();
+
+if (app.Environment.IsDevelopment())
+{
+    app.MapOpenApi();
+
+    using var scope = app.Services.CreateScope();
+    var seeder = scope.ServiceProvider
+        .GetRequiredService<Qubriq.API.Services.PredictiveIntelligence.PredictiveSeedService>();
+    await seeder.SeedIfNeededAsync();
+}
 
 if (app.Environment.IsDevelopment())
 {

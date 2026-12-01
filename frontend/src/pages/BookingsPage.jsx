@@ -1,15 +1,62 @@
-﻿import { useEffect, useState } from "react";
+﻿import { useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { bookingService } from "../services/bookingService";
 import { dispatcherService } from "../services/dispatcherService";
+import { loadOptimizationService } from "../services/loadOptimizationService";
 import { useAuth } from "../context/AuthContext";
-import "../styles/bookings.css";
 import "../styles/dashboard.css";
+import "../styles/bookings.css";
+
+const STANDARD_HUBS = [
+    "Bengaluru",
+    "Chennai",
+    "Coimbatore",
+    "Hyderabad",
+    "Kochi",
+    "Madurai",
+    "Mumbai",
+    "Trichy"
+];
+
+const CUSTOM_HUBS_STORAGE_KEY = "qubriq_custom_hubs";
+
+function readStoredHubs() {
+    try {
+        const raw = window.localStorage.getItem(CUSTOM_HUBS_STORAGE_KEY);
+        const parsed = raw ? JSON.parse(raw) : [];
+        return Array.isArray(parsed) ? parsed : [];
+    } catch {
+        return [];
+    }
+}
+
+function saveCustomHubs(newHubs) {
+    try {
+        const existing = readStoredHubs();
+        const normalizedExisting = new Set(existing.map((h) => h.toLowerCase()));
+        const merged = [...existing];
+
+        newHubs.forEach((hub) => {
+            const clean = (hub || "").trim();
+            if (clean && !normalizedExisting.has(clean.toLowerCase())) {
+                normalizedExisting.add(clean.toLowerCase());
+                merged.push(clean);
+            }
+        });
+
+        window.localStorage.setItem(CUSTOM_HUBS_STORAGE_KEY, JSON.stringify(merged));
+        return merged;
+    } catch {
+        return readStoredHubs();
+    }
+}
 
 const emptyForm = {
     customerId: "",
     origin: "",
+    customOrigin: "",
     destination: "",
+    customDestination: "",
     cargoName: "",
     cargoCategory: "",
     packageCount: "1",
@@ -28,22 +75,32 @@ const emptyForm = {
 };
 
 function formatDate(value) {
-    if (!value) return "â€”";
-
+    if (!value) return "—";
     const date = new Date(value);
-
-    if (Number.isNaN(date.getTime())) return "â€”";
-
-    return date.toLocaleDateString();
+    if (Number.isNaN(date.getTime())) return "—";
+    return date.toLocaleDateString([], {
+        day: "2-digit",
+        month: "short",
+        year: "numeric"
+    });
 }
 
-function statusClass(status) {
+function statusBadgeClass(status) {
     const normalized = (status || "").toLowerCase();
+    if (normalized === "confirmed" || normalized === "assigned")
+        return "bk-badge bk-badge-confirmed";
+    if (normalized === "draft") return "bk-badge bk-badge-draft";
+    if (normalized === "cancelled" || normalized === "rejected")
+        return "bk-badge bk-badge-danger";
+    return "bk-badge bk-badge-neutral";
+}
 
-    if (normalized === "confirmed") return "booking-status-confirmed";
-    if (normalized === "draft") return "booking-status-draft";
-
-    return "booking-status-other";
+function priorityBadgeClass(priority) {
+    const normalized = (priority || "").toLowerCase();
+    if (normalized === "urgent") return "bk-priority bk-priority-urgent";
+    if (normalized === "high") return "bk-priority bk-priority-high";
+    if (normalized === "low") return "bk-priority bk-priority-low";
+    return "bk-priority bk-priority-normal";
 }
 
 function BookingsPage() {
@@ -59,6 +116,8 @@ function BookingsPage() {
         : "/app/bookings";
 
     const [bookings, setBookings] = useState([]);
+    const [activeAssignments, setActiveAssignments] = useState([]);
+    const [storedHubs, setStoredHubs] = useState(() => readStoredHubs());
     const [customers, setCustomers] = useState([]);
     const [search, setSearch] = useState("");
     const [status, setStatus] = useState("All");
@@ -70,6 +129,7 @@ function BookingsPage() {
         location.pathname.endsWith("/new")
     );
     const [form, setForm] = useState(emptyForm);
+    const [consolidateTarget, setConsolidateTarget] = useState("");
     const [saving, setSaving] = useState(false);
     const [formError, setFormError] = useState("");
     const [success, setSuccess] = useState("");
@@ -82,15 +142,43 @@ function BookingsPage() {
     useEffect(() => {
         let cancelled = false;
 
-        async function loadBookings() {
+        async function loadData() {
             setLoading(true);
             setError("");
 
             try {
-                const result = await bookingService.getAll(search, status);
+                const [bookingResult, assignmentResult] = await Promise.all([
+                    bookingService.getAll(search, status),
+                    canSelectCustomer
+                        ? loadOptimizationService
+                              .getAssignedShipments()
+                              .catch(() => [])
+                        : Promise.resolve([])
+                ]);
 
                 if (!cancelled) {
-                    setBookings(Array.isArray(result) ? result : []);
+                    const bookingList = Array.isArray(bookingResult)
+                        ? bookingResult
+                        : [];
+                    const assignmentList = Array.isArray(assignmentResult)
+                        ? assignmentResult
+                        : [];
+
+                    setBookings(bookingList);
+                    setActiveAssignments(assignmentList);
+
+                    const discoveredHubs = [];
+                    bookingList.forEach((b) => {
+                        if (b.pickupLocation) discoveredHubs.push(b.pickupLocation);
+                        if (b.deliveryLocation) discoveredHubs.push(b.deliveryLocation);
+                    });
+                    assignmentList.forEach((a) => {
+                        if (a.origin) discoveredHubs.push(a.origin);
+                        if (a.destination) discoveredHubs.push(a.destination);
+                    });
+                    if (discoveredHubs.length > 0) {
+                        setStoredHubs(saveCustomHubs(discoveredHubs));
+                    }
                 }
             } catch (err) {
                 if (!cancelled) {
@@ -102,12 +190,11 @@ function BookingsPage() {
             }
         }
 
-        loadBookings();
-
+        loadData();
         return () => {
             cancelled = true;
         };
-    }, [search, status, reloadToken]);
+    }, [search, status, reloadToken, canSelectCustomer]);
 
     useEffect(() => {
         if (!showForm || !canSelectCustomer) {
@@ -125,7 +212,6 @@ function BookingsPage() {
 
             try {
                 const result = await bookingService.getCustomers();
-
                 if (!cancelled) {
                     setCustomers(Array.isArray(result) ? result : []);
                 }
@@ -142,16 +228,69 @@ function BookingsPage() {
         }
 
         loadCustomers();
-
         return () => {
             cancelled = true;
         };
     }, [showForm, canSelectCustomer]);
+
+    const hubOptions = useMemo(() => {
+        const seen = new Set();
+        const list = [];
+
+        [...STANDARD_HUBS, ...storedHubs].forEach((hub) => {
+            const clean = (hub || "").trim();
+            if (!clean) return;
+            const key = clean.toLowerCase();
+            if (!seen.has(key)) {
+                seen.add(key);
+                list.push(clean);
+            }
+        });
+
+        return list.sort((a, b) => a.localeCompare(b));
+    }, [storedHubs]);
+
+    const resolvedOrigin =
+        form.origin === "__OTHER__" ? form.customOrigin.trim() : form.origin.trim();
+    const resolvedDestination =
+        form.destination === "__OTHER__"
+            ? form.customDestination.trim()
+            : form.destination.trim();
+
+    const assignmentsByDestination = useMemo(() => {
+        const map = {};
+        activeAssignments.forEach((a) => {
+            const key = (a.destination || "").trim().toLowerCase();
+            if (!key) return;
+            if (!map[key]) map[key] = [];
+            map[key].push(a);
+        });
+        return map;
+    }, [activeAssignments]);
+
+    const matchingVehiclesForForm = useMemo(() => {
+        const destKey = resolvedDestination.toLowerCase();
+        if (!destKey) return [];
+        return assignmentsByDestination[destKey] || [];
+    }, [resolvedDestination, assignmentsByDestination]);
+
+    useEffect(() => {
+        if (matchingVehiclesForForm.length === 0) {
+            setConsolidateTarget("");
+        } else if (
+            consolidateTarget &&
+            !matchingVehiclesForForm.some(
+                (a) => `${a.shipmentId}:${a.vehicleId}` === consolidateTarget
+            )
+        ) {
+            setConsolidateTarget("");
+        }
+    }, [matchingVehiclesForForm, consolidateTarget]);
+
     async function updateBookingStatus(booking, targetStatus) {
         const confirmed = window.confirm(
             `Change ${booking.bookingId} to ${targetStatus}?`
         );
-
         if (!confirmed) return;
 
         setError("");
@@ -165,8 +304,19 @@ function BookingsPage() {
             setError(err.message || "Unable to update booking status.");
         }
     }
+
+    function sendToVehicleLoadPlan(assignment, bookingId) {
+        navigate("/app/load-optimization", {
+            state: {
+                preselectAssignmentKey: `${assignment.shipmentId}:${assignment.vehicleId}`,
+                consolidateBookingId: bookingId
+            }
+        });
+    }
+
     function openCreateForm() {
         setForm(emptyForm);
+        setConsolidateTarget("");
         setFormError("");
         setSuccess("");
         navigate(`${bookingBasePath}/new`);
@@ -174,16 +324,15 @@ function BookingsPage() {
 
     function closeCreateForm() {
         if (saving) return;
-
         setShowForm(false);
         setForm(emptyForm);
+        setConsolidateTarget("");
         setFormError("");
         navigate(bookingBasePath);
     }
 
     function handleInputChange(event) {
         const { name, value, type, checked } = event.target;
-
         setForm((current) => ({
             ...current,
             [name]: type === "checkbox" ? checked : value
@@ -197,6 +346,16 @@ function BookingsPage() {
 
         if (canSelectCustomer && !form.customerId) {
             setFormError("Please select an active customer.");
+            return;
+        }
+
+        if (!resolvedOrigin || !resolvedDestination) {
+            setFormError("Please select or enter both Pickup and Delivery hubs.");
+            return;
+        }
+
+        if (resolvedOrigin.toLowerCase() === resolvedDestination.toLowerCase()) {
+            setFormError("Pickup and Delivery hubs cannot be the same.");
             return;
         }
 
@@ -217,20 +376,16 @@ function BookingsPage() {
 
         const toUtc = (dateValue) => {
             if (!dateValue) return null;
-
             const date = new Date(`${dateValue}T00:00:00`);
-
-            return Number.isNaN(date.getTime())
-                ? null
-                : date.toISOString();
+            return Number.isNaN(date.getTime()) ? null : date.toISOString();
         };
 
         const payload = {
             ...(canSelectCustomer
                 ? { customerId: Number(form.customerId) }
                 : {}),
-            origin: form.origin.trim(),
-            destination: form.destination.trim(),
+            origin: resolvedOrigin,
+            destination: resolvedDestination,
             cargoName: form.cargoName.trim(),
             cargoCategory: form.cargoCategory.trim() || null,
             packageCount: Number(form.packageCount),
@@ -251,8 +406,6 @@ function BookingsPage() {
         };
 
         if (
-            !payload.origin ||
-            !payload.destination ||
             !payload.cargoName ||
             !payload.packageCount ||
             !payload.totalWeightKg ||
@@ -269,37 +422,65 @@ function BookingsPage() {
 
         try {
             const result = await bookingService.create(payload);
+            const newTracking = result?.trackingNumber || "";
+
+            setStoredHubs(saveCustomHubs([resolvedOrigin, resolvedDestination]));
+
+            if (consolidateTarget && newTracking) {
+                setForm(emptyForm);
+                setShowForm(false);
+                navigate("/app/load-optimization", {
+                    state: {
+                        preselectAssignmentKey: consolidateTarget,
+                        consolidateBookingId: newTracking
+                    }
+                });
+                return;
+            }
 
             setSuccess(
                 `Booking created successfully. Tracking number: ${
-                    result?.trackingNumber || "Created"
+                    newTracking || "Created"
                 }`
             );
-
             setForm(emptyForm);
             setShowForm(false);
             navigate(bookingBasePath);
             setReloadToken((value) => value + 1);
         } catch (err) {
-            setFormError(
-                err.message || "Unable to create the booking."
-            );
+            setFormError(err.message || "Unable to create the booking.");
         } finally {
             setSaving(false);
         }
     }
 
+    const totalCount = bookings.length;
+    const confirmedCount = bookings.filter((b) => b.status === "Confirmed").length;
+    const draftCount = bookings.filter((b) => b.status === "Draft").length;
+    const totalWeight = bookings.reduce(
+        (sum, b) => sum + (Number(b.weight) || 0),
+        0
+    );
+
     return (
-        <section className="module-page booking-page">
+        <section className="module-page bk-page">
             <div className="page-heading-row">
                 <div>
                     <h1>Booking Management</h1>
                     <p>
-                        Create and manage customer shipment bookings.
+                        Create, schedule, and review customer freight requests.
                     </p>
                 </div>
 
                 <div className="page-actions">
+                    <button
+                        type="button"
+                        className="button-secondary"
+                        onClick={() => setReloadToken((v) => v + 1)}
+                        disabled={loading}
+                    >
+                        Refresh
+                    </button>
                     <button
                         type="button"
                         className="button-primary"
@@ -311,170 +492,357 @@ function BookingsPage() {
             </div>
 
             {success && (
-                <div className="booking-success" role="status">
-                    {success}
+                <div className="bk-alert bk-alert-success" role="status">
+                    <span>{success}</span>
+                    <button
+                        type="button"
+                        className="bk-alert-dismiss"
+                        onClick={() => setSuccess("")}
+                        aria-label="Dismiss notification"
+                    >
+                        ✕
+                    </button>
                 </div>
             )}
 
-            <div className="dashboard-card booking-list-card">
-                <div className="booking-toolbar">
-                    <input
-                        type="search"
-                        placeholder="Search booking ID or customer..."
-                        aria-label="Search bookings"
-                        value={search}
-                        onChange={(event) => setSearch(event.target.value)}
-                    />
+            {/* Summary KPI Row */}
+            <div className="bk-kpi-strip">
+                <div className="dashboard-card bk-kpi-card">
+                    <span className="bk-kpi-label">Visible Bookings</span>
+                    <strong className="bk-kpi-value">{totalCount}</strong>
+                    <span className="bk-kpi-sub">Current filter view</span>
+                </div>
+                <div className="dashboard-card bk-kpi-card">
+                    <span className="bk-kpi-label">Confirmed</span>
+                    <strong className="bk-kpi-value bk-text-blue">
+                        {confirmedCount}
+                    </strong>
+                    <span className="bk-kpi-sub">Ready for dispatch</span>
+                </div>
+                <div className="dashboard-card bk-kpi-card">
+                    <span className="bk-kpi-label">Drafts</span>
+                    <strong className="bk-kpi-value bk-text-amber">
+                        {draftCount}
+                    </strong>
+                    <span className="bk-kpi-sub">Awaiting confirmation</span>
+                </div>
+                <div className="dashboard-card bk-kpi-card">
+                    <span className="bk-kpi-label">Total Cargo Load</span>
+                    <strong className="bk-kpi-value">
+                        {totalWeight.toLocaleString()} kg
+                    </strong>
+                    <span className="bk-kpi-sub">Combined shipment weight</span>
+                </div>
+            </div>
 
-                    <select
-                        aria-label="Filter bookings by status"
-                        value={status}
-                        onChange={(event) => setStatus(event.target.value)}
-                    >
-                        <option value="All">All statuses</option>
-                        <option value="Draft">Draft</option>
-                        <option value="Confirmed">Confirmed</option>
-                    </select>
+            {/* Main Table Card */}
+            <div className="dashboard-card bk-card">
+                <div className="bk-toolbar">
+                    <div className="bk-search-box">
+                        <svg
+                            width="15"
+                            height="15"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="2"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            aria-hidden="true"
+                        >
+                            <circle cx="11" cy="11" r="8" />
+                            <line x1="21" y1="21" x2="16.65" y2="16.65" />
+                        </svg>
+                        <input
+                            type="search"
+                            placeholder="Search by booking ID, customer, or route..."
+                            aria-label="Search bookings"
+                            value={search}
+                            onChange={(event) => setSearch(event.target.value)}
+                        />
+                    </div>
+
+                    <div className="bk-filter-pills" role="tablist">
+                        {["All", "Confirmed", "Draft"].map((tab) => (
+                            <button
+                                key={tab}
+                                type="button"
+                                role="tab"
+                                aria-selected={status === tab}
+                                className={`bk-pill ${
+                                    status === tab ? "active" : ""
+                                }`}
+                                onClick={() => setStatus(tab)}
+                            >
+                                {tab === "All" ? "All Bookings" : tab}
+                            </button>
+                        ))}
+                    </div>
                 </div>
 
                 {error && (
-                    <div className="booking-error" role="alert">
+                    <div className="bk-alert bk-alert-error" role="alert">
                         Unable to load bookings: {error}
                     </div>
                 )}
 
                 {loading && (
-                    <div className="dashboard-empty">
+                    <div className="dashboard-empty bk-empty-state">
                         Loading bookings...
                     </div>
                 )}
 
                 {!loading && !error && bookings.length === 0 && (
-                    <div className="dashboard-empty booking-empty">
-                        <div className="empty-symbol" aria-hidden="true">â–¤</div>
+                    <div className="dashboard-empty bk-empty-state">
+                        <div className="bk-empty-icon" aria-hidden="true">
+                            📦
+                        </div>
                         <strong>No bookings found</strong>
                         <span>
-                            Create a booking to see shipment requests here.
+                            {search || status !== "All"
+                                ? "Try adjusting your search or status filter."
+                                : "Create a booking to schedule your first customer shipment."}
                         </span>
                         <button
                             type="button"
                             className="button-primary"
                             onClick={openCreateForm}
                         >
-                            Create your first booking
+                            + Create Booking
                         </button>
                     </div>
                 )}
 
                 {!loading && !error && bookings.length > 0 && (
                     <div className="activity-table-wrap">
-                        <table className="activity-table booking-table">
+                        <table className="activity-table bk-table">
                             <thead>
                                 <tr>
                                     <th>Booking ID</th>
                                     <th>Customer</th>
-                                    <th>Route</th>
+                                    <th>Corridor</th>
                                     <th>Cargo</th>
-                                    <th>Weight</th>
-                                    <th>Pickup date</th>
+                                    <th>Load</th>
+                                    <th>Pickup Date</th>
                                     <th>Priority</th>
-                                    <th>Status</th>
+                                    <th>Status & Actions</th>
                                 </tr>
                             </thead>
                             <tbody>
-                                {bookings.map((booking) => (
-                                    <tr key={booking.id}>
-                                        <td className="booking-reference">
-                                            {booking.bookingId || "â€”"}
-                                        </td>
-                                        <td>{booking.customer || "â€”"}</td>
-                                        <td>
-                                            <div className="booking-route">
-                                                <span>{booking.pickupLocation || "â€”"}</span>
-                                                <span aria-hidden="true">â†“</span>
-                                                <span>{booking.deliveryLocation || "â€”"}</span>
-                                            </div>
-                                        </td>
-                                        <td>
-                                            {booking.cargoName ||
-                                                booking.cargoType ||
-                                                "â€”"}
-                                        </td>
-                                        <td>
-                                            {booking.weight != null
-                                                ? `${booking.weight} kg`
-                                                : "â€”"}
-                                        </td>
-                                        <td>{formatDate(booking.pickupDate)}</td>
-                                        <td>{booking.priority || "â€”"}</td>
-                                        <td>
-                                            <span className={statusClass(booking.status)}>
-                                                {booking.status || "Unknown"}
-                                            </span>
-                                            {canSelectCustomer && (
-                                                <div className="dispatcher-booking-actions">
-                                                    {booking.status === "Draft" && (
-                                                        <>
-                                                            <button type="button" className="dispatcher-inline-button" onClick={() => updateBookingStatus(booking, "Confirmed")}>Confirm</button>
-                                                            <button type="button" className="dispatcher-inline-button danger" onClick={() => updateBookingStatus(booking, "Rejected")}>Reject</button>
-                                                        </>
+                                {bookings.map((booking) => {
+                                    const destKey = (
+                                        booking.deliveryLocation || ""
+                                    )
+                                        .trim()
+                                        .toLowerCase();
+                                    const matchingVehicle =
+                                        canSelectCustomer &&
+                                        booking.status !== "Assigned" &&
+                                        booking.status !== "Delivered" &&
+                                        booking.status !== "Cancelled" &&
+                                        booking.status !== "Rejected"
+                                            ? (
+                                                  assignmentsByDestination[
+                                                      destKey
+                                                  ] || []
+                                              )[0] || null
+                                            : null;
+
+                                    return (
+                                        <tr key={booking.id}>
+                                            <td>
+                                                <span className="bk-id-tag">
+                                                    {booking.bookingId || "—"}
+                                                </span>
+                                            </td>
+                                            <td className="bk-customer-cell">
+                                                {booking.customer || "—"}
+                                            </td>
+                                            <td>
+                                                <div className="bk-corridor">
+                                                    <span className="bk-city">
+                                                        {booking.pickupLocation ||
+                                                            "—"}
+                                                    </span>
+                                                    <span
+                                                        className="bk-arrow"
+                                                        aria-hidden="true"
+                                                    >
+                                                        →
+                                                    </span>
+                                                    <span className="bk-city">
+                                                        {booking.deliveryLocation ||
+                                                            "—"}
+                                                    </span>
+                                                </div>
+                                            </td>
+                                            <td className="bk-cargo-cell">
+                                                {booking.cargoName ||
+                                                    booking.cargoType ||
+                                                    "—"}
+                                            </td>
+                                            <td>
+                                                {booking.weight != null
+                                                    ? `${Number(
+                                                          booking.weight
+                                                      ).toLocaleString()} kg`
+                                                    : "—"}
+                                            </td>
+                                            <td>
+                                                {formatDate(booking.pickupDate)}
+                                            </td>
+                                            <td>
+                                                <span
+                                                    className={priorityBadgeClass(
+                                                        booking.priority
                                                     )}
-                                                    {(booking.status === "Draft" || booking.status === "Confirmed") && (
-                                                        <button type="button" className="dispatcher-inline-button danger" onClick={() => updateBookingStatus(booking, "Cancelled")}>Cancel</button>
+                                                >
+                                                    {booking.priority ||
+                                                        "Normal"}
+                                                </span>
+                                            </td>
+                                            <td>
+                                                <div className="bk-status-cell">
+                                                    <span
+                                                        className={statusBadgeClass(
+                                                            booking.status
+                                                        )}
+                                                    >
+                                                        {booking.status ||
+                                                            "Unknown"}
+                                                    </span>
+
+                                                    {matchingVehicle && (
+                                                        <button
+                                                            type="button"
+                                                            className="bk-action-btn consolidate"
+                                                            title={`Same destination (${booking.deliveryLocation}) as assigned vehicle ${matchingVehicle.registrationNumber}`}
+                                                            onClick={() =>
+                                                                sendToVehicleLoadPlan(
+                                                                    matchingVehicle,
+                                                                    booking.bookingId
+                                                                )
+                                                            }
+                                                        >
+                                                            + Load on{" "}
+                                                            {
+                                                                matchingVehicle.registrationNumber
+                                                            }
+                                                        </button>
+                                                    )}
+
+                                                    {canSelectCustomer && (
+                                                        <div className="bk-inline-actions">
+                                                            {booking.status ===
+                                                                "Draft" && (
+                                                                <>
+                                                                    <button
+                                                                        type="button"
+                                                                        className="bk-action-btn confirm"
+                                                                        onClick={() =>
+                                                                            updateBookingStatus(
+                                                                                booking,
+                                                                                "Confirmed"
+                                                                            )
+                                                                        }
+                                                                    >
+                                                                        Confirm
+                                                                    </button>
+                                                                    <button
+                                                                        type="button"
+                                                                        className="bk-action-btn danger"
+                                                                        onClick={() =>
+                                                                            updateBookingStatus(
+                                                                                booking,
+                                                                                "Rejected"
+                                                                            )
+                                                                        }
+                                                                    >
+                                                                        Reject
+                                                                    </button>
+                                                                </>
+                                                            )}
+                                                            {(booking.status ===
+                                                                "Draft" ||
+                                                                booking.status ===
+                                                                    "Confirmed") && (
+                                                                <button
+                                                                    type="button"
+                                                                    className="bk-action-btn muted"
+                                                                    onClick={() =>
+                                                                        updateBookingStatus(
+                                                                            booking,
+                                                                            "Cancelled"
+                                                                        )
+                                                                    }
+                                                                >
+                                                                    Cancel
+                                                                </button>
+                                                            )}
+                                                        </div>
                                                     )}
                                                 </div>
-                                            )}
-                                        </td>
-                                    </tr>
-                                ))}
+                                            </td>
+                                        </tr>
+                                    );
+                                })}
                             </tbody>
                         </table>
                     </div>
                 )}
 
                 {!loading && !error && bookings.length > 0 && (
-                    <div className="booking-list-footer">
-                        Showing {bookings.length} booking(s)
+                    <div className="bk-footer">
+                        Showing {bookings.length} booking
+                        {bookings.length === 1 ? "" : "s"}
                     </div>
                 )}
             </div>
 
+            {/* Slide-Over Create Booking Drawer */}
             {showForm && (
-                <div className="booking-form-overlay">
+                <div
+                    className="bk-drawer-backdrop"
+                    onClick={closeCreateForm}
+                >
                     <section
-                        className="booking-form-panel"
+                        className="bk-drawer"
                         role="dialog"
                         aria-modal="true"
                         aria-labelledby="booking-form-title"
+                        onClick={(e) => e.stopPropagation()}
                     >
-                        <div className="booking-form-header">
+                        <div className="bk-drawer-header">
                             <div>
                                 <h2 id="booking-form-title">Create Booking</h2>
                                 <p>
-                                    Enter shipment, cargo and pickup details.
+                                    Enter customer, cargo specifications, and
+                                    pickup schedule.
                                 </p>
                             </div>
 
                             <button
                                 type="button"
-                                className="booking-close-button"
+                                className="bk-close-btn"
                                 onClick={closeCreateForm}
                                 disabled={saving}
                                 aria-label="Close booking form"
                             >
-                                Ã—
+                                ✕
                             </button>
                         </div>
 
-                        <form onSubmit={handleSubmit}>
-                            <div className="booking-form-body">
-                                <div className="booking-form-section">
-                                    <h3>Customer and route</h3>
+                        <form className="bk-drawer-form" onSubmit={handleSubmit}>
+                            <div className="bk-drawer-body">
+                                <div className="bk-section">
+                                    <h3>1. Customer & Route</h3>
 
-                                    <div className="booking-form-grid">
+                                    <div className="bk-grid-2">
                                         {canSelectCustomer && (
-                                            <label className="booking-field booking-field-full">
-                                                Customer <span>*</span>
+                                            <label className="bk-field bk-span-2">
+                                                <span>
+                                                    Customer <em>*</em>
+                                                </span>
                                                 <select
                                                     name="customerId"
                                                     value={form.customerId}
@@ -487,73 +855,205 @@ function BookingsPage() {
                                                             ? "Loading customers..."
                                                             : "Select an active customer"}
                                                     </option>
-                                                    {customers.map((customer) => (
-                                                        <option
-                                                            key={customer.id}
-                                                            value={customer.id}
-                                                        >
-                                                            {customer.companyName}
-                                                        </option>
-                                                    ))}
+                                                    {customers.map(
+                                                        (customer) => (
+                                                            <option
+                                                                key={
+                                                                    customer.id
+                                                                }
+                                                                value={
+                                                                    customer.id
+                                                                }
+                                                            >
+                                                                {
+                                                                    customer.companyName
+                                                                }
+                                                            </option>
+                                                        )
+                                                    )}
                                                 </select>
                                             </label>
                                         )}
 
-                                        <label className="booking-field">
-                                            Pickup location <span>*</span>
-                                            <input
+                                        <label className="bk-field">
+                                            <span>
+                                                Pickup Hub <em>*</em>
+                                            </span>
+                                            <select
                                                 name="origin"
                                                 value={form.origin}
                                                 onChange={handleInputChange}
-                                                maxLength={250}
-                                                placeholder="Enter pickup location"
                                                 required
-                                            />
+                                            >
+                                                <option value="">
+                                                    Select pickup hub
+                                                </option>
+                                                {hubOptions.map((hub) => (
+                                                    <option
+                                                        key={`origin-${hub}`}
+                                                        value={hub}
+                                                    >
+                                                        {hub}
+                                                    </option>
+                                                ))}
+                                                <option value="__OTHER__">
+                                                    + Other custom hub...
+                                                </option>
+                                            </select>
                                         </label>
 
-                                        <label className="booking-field">
-                                            Delivery location <span>*</span>
-                                            <input
+                                        <label className="bk-field">
+                                            <span>
+                                                Delivery Hub <em>*</em>
+                                            </span>
+                                            <select
                                                 name="destination"
                                                 value={form.destination}
                                                 onChange={handleInputChange}
-                                                maxLength={250}
-                                                placeholder="Enter delivery location"
                                                 required
-                                            />
+                                            >
+                                                <option value="">
+                                                    Select delivery hub
+                                                </option>
+                                                {hubOptions.map((hub) => (
+                                                    <option
+                                                        key={`dest-${hub}`}
+                                                        value={hub}
+                                                    >
+                                                        {hub}
+                                                    </option>
+                                                ))}
+                                                <option value="__OTHER__">
+                                                    + Other custom hub...
+                                                </option>
+                                            </select>
                                         </label>
+
+                                        {form.origin === "__OTHER__" && (
+                                            <label className="bk-field">
+                                                <span>
+                                                    New Pickup Hub <em>*</em>
+                                                </span>
+                                                <input
+                                                    name="customOrigin"
+                                                    value={form.customOrigin}
+                                                    onChange={handleInputChange}
+                                                    maxLength={250}
+                                                    placeholder="Enter hub name (saved to list)"
+                                                    required
+                                                />
+                                            </label>
+                                        )}
+
+                                        {form.destination === "__OTHER__" && (
+                                            <label className="bk-field">
+                                                <span>
+                                                    New Delivery Hub <em>*</em>
+                                                </span>
+                                                <input
+                                                    name="customDestination"
+                                                    value={
+                                                        form.customDestination
+                                                    }
+                                                    onChange={handleInputChange}
+                                                    maxLength={250}
+                                                    placeholder="Enter hub name (saved to list)"
+                                                    required
+                                                />
+                                            </label>
+                                        )}
                                     </div>
+
+                                    {canSelectCustomer &&
+                                        matchingVehiclesForForm.length > 0 && (
+                                            <div className="bk-vehicle-match-box">
+                                                <strong>
+                                                    Shared-Route Vehicle
+                                                    Available for{" "}
+                                                    {resolvedDestination}
+                                                </strong>
+                                                <span>
+                                                    An active vehicle is already
+                                                    assigned to deliver at{" "}
+                                                    {resolvedDestination}.
+                                                    Select it below to add this
+                                                    cargo to its 3D load plan
+                                                    right after saving:
+                                                </span>
+                                                <select
+                                                    value={consolidateTarget}
+                                                    onChange={(e) =>
+                                                        setConsolidateTarget(
+                                                            e.target.value
+                                                        )
+                                                    }
+                                                >
+                                                    <option value="">
+                                                        Do not consolidate yet
+                                                        (create standalone
+                                                        booking)
+                                                    </option>
+                                                    {matchingVehiclesForForm.map(
+                                                        (a) => (
+                                                            <option
+                                                                key={`${a.shipmentId}:${a.vehicleId}`}
+                                                                value={`${a.shipmentId}:${a.vehicleId}`}
+                                                            >
+                                                                Add to{" "}
+                                                                {
+                                                                    a.registrationNumber
+                                                                }{" "}
+                                                                (
+                                                                {a.vehicleType ||
+                                                                    "Vehicle"}{" "}
+                                                                ·{" "}
+                                                                {
+                                                                    a.trackingNumber
+                                                                }{" "}
+                                                                · Max{" "}
+                                                                {a.capacityKg}{" "}
+                                                                kg)
+                                                            </option>
+                                                        )
+                                                    )}
+                                                </select>
+                                            </div>
+                                        )}
                                 </div>
 
-                                <div className="booking-form-section">
-                                    <h3>Cargo information</h3>
+                                <div className="bk-section">
+                                    <h3>2. Cargo & Dimensions</h3>
 
-                                    <div className="booking-form-grid">
-                                        <label className="booking-field">
-                                            Cargo name <span>*</span>
+                                    <div className="bk-grid-2">
+                                        <label className="bk-field">
+                                            <span>
+                                                Cargo Name <em>*</em>
+                                            </span>
                                             <input
                                                 name="cargoName"
                                                 value={form.cargoName}
                                                 onChange={handleInputChange}
                                                 maxLength={200}
-                                                placeholder="e.g. Electronic equipment"
+                                                placeholder="e.g. Automotive Parts"
                                                 required
                                             />
                                         </label>
 
-                                        <label className="booking-field">
-                                            Cargo category
+                                        <label className="bk-field">
+                                            <span>Cargo Category</span>
                                             <input
                                                 name="cargoCategory"
                                                 value={form.cargoCategory}
                                                 onChange={handleInputChange}
                                                 maxLength={100}
-                                                placeholder="e.g. Electronics"
+                                                placeholder="e.g. Industrial"
                                             />
                                         </label>
 
-                                        <label className="booking-field">
-                                            Package count <span>*</span>
+                                        <label className="bk-field">
+                                            <span>
+                                                Package Count <em>*</em>
+                                            </span>
                                             <input
                                                 type="number"
                                                 name="packageCount"
@@ -565,8 +1065,10 @@ function BookingsPage() {
                                             />
                                         </label>
 
-                                        <label className="booking-field">
-                                            Total weight (kg) <span>*</span>
+                                        <label className="bk-field">
+                                            <span>
+                                                Total Weight (kg) <em>*</em>
+                                            </span>
                                             <input
                                                 type="number"
                                                 name="totalWeightKg"
@@ -574,19 +1076,19 @@ function BookingsPage() {
                                                 onChange={handleInputChange}
                                                 min="0.01"
                                                 step="0.01"
-                                                placeholder="Enter total weight"
+                                                placeholder="0.00"
                                                 required
                                             />
                                         </label>
                                     </div>
 
-                                    <div className="booking-subsection-label">
-                                        Dimensions (cm) â€“ optional
+                                    <div className="bk-sub-label">
+                                        Dimensions (cm) — optional
                                     </div>
 
-                                    <div className="booking-form-grid booking-dimensions-grid">
-                                        <label className="booking-field">
-                                            Length
+                                    <div className="bk-grid-3">
+                                        <label className="bk-field">
+                                            <span>Length</span>
                                             <input
                                                 type="number"
                                                 name="lengthCm"
@@ -594,11 +1096,12 @@ function BookingsPage() {
                                                 onChange={handleInputChange}
                                                 min="0.01"
                                                 step="0.01"
+                                                placeholder="cm"
                                             />
                                         </label>
 
-                                        <label className="booking-field">
-                                            Width
+                                        <label className="bk-field">
+                                            <span>Width</span>
                                             <input
                                                 type="number"
                                                 name="widthCm"
@@ -606,11 +1109,12 @@ function BookingsPage() {
                                                 onChange={handleInputChange}
                                                 min="0.01"
                                                 step="0.01"
+                                                placeholder="cm"
                                             />
                                         </label>
 
-                                        <label className="booking-field">
-                                            Height
+                                        <label className="bk-field">
+                                            <span>Height</span>
                                             <input
                                                 type="number"
                                                 name="heightCm"
@@ -618,39 +1122,49 @@ function BookingsPage() {
                                                 onChange={handleInputChange}
                                                 min="0.01"
                                                 step="0.01"
+                                                placeholder="cm"
                                             />
                                         </label>
                                     </div>
 
-                                    <label className="booking-checkbox">
+                                    <label className="bk-checkbox">
                                         <input
                                             type="checkbox"
                                             name="isFragile"
                                             checked={form.isFragile}
                                             onChange={handleInputChange}
                                         />
-                                        Fragile cargo â€“ special care required
+                                        <span>
+                                            Fragile cargo — special care
+                                            required
+                                        </span>
                                     </label>
 
-                                    <label className="booking-field booking-field-full">
-                                        Special handling requirements
+                                    <label className="bk-field bk-span-2">
+                                        <span>
+                                            Special Handling Requirements
+                                        </span>
                                         <textarea
                                             name="specialHandlingRequirements"
-                                            value={form.specialHandlingRequirements}
+                                            value={
+                                                form.specialHandlingRequirements
+                                            }
                                             onChange={handleInputChange}
                                             maxLength={500}
                                             rows={2}
-                                            placeholder="Describe any special handling needs"
+                                            placeholder="Temperature, stacking limits, or handling instructions"
                                         />
                                     </label>
                                 </div>
 
-                                <div className="booking-form-section">
-                                    <h3>Pickup and delivery</h3>
+                                <div className="bk-section">
+                                    <h3>3. Schedule & Priority</h3>
 
-                                    <div className="booking-form-grid">
-                                        <label className="booking-field">
-                                            Pickup date <span>*</span>
+                                    <div className="bk-grid-2">
+                                        <label className="bk-field">
+                                            <span>
+                                                Pickup Date <em>*</em>
+                                            </span>
                                             <input
                                                 type="date"
                                                 name="pickupDate"
@@ -660,29 +1174,33 @@ function BookingsPage() {
                                             />
                                         </label>
 
-                                        <label className="booking-field">
-                                            Expected delivery date
+                                        <label className="bk-field">
+                                            <span>Expected Delivery Date</span>
                                             <input
                                                 type="date"
                                                 name="expectedDeliveryDate"
-                                                value={form.expectedDeliveryDate}
+                                                value={
+                                                    form.expectedDeliveryDate
+                                                }
                                                 onChange={handleInputChange}
                                             />
                                         </label>
 
-                                        <label className="booking-field">
-                                            Delivery time window
+                                        <label className="bk-field">
+                                            <span>Delivery Time Window</span>
                                             <input
                                                 name="deliveryTimeWindow"
                                                 value={form.deliveryTimeWindow}
                                                 onChange={handleInputChange}
                                                 maxLength={100}
-                                                placeholder="e.g. 9 AM â€“ 12 PM"
+                                                placeholder="e.g. 9:00 AM – 12:00 PM"
                                             />
                                         </label>
 
-                                        <label className="booking-field">
-                                            Priority <span>*</span>
+                                        <label className="bk-field">
+                                            <span>
+                                                Priority <em>*</em>
+                                            </span>
                                             <select
                                                 name="priority"
                                                 value={form.priority}
@@ -690,65 +1208,89 @@ function BookingsPage() {
                                                 required
                                             >
                                                 <option value="Low">Low</option>
-                                                <option value="Normal">Normal</option>
-                                                <option value="High">High</option>
-                                                <option value="Urgent">Urgent</option>
+                                                <option value="Normal">
+                                                    Normal
+                                                </option>
+                                                <option value="High">
+                                                    High
+                                                </option>
+                                                <option value="Urgent">
+                                                    Urgent
+                                                </option>
                                             </select>
                                         </label>
 
-                                        <label className="booking-field">
-                                            Booking status <span>*</span>
+                                        <label className="bk-field bk-span-2">
+                                            <span>
+                                                Initial Booking Status <em>*</em>
+                                            </span>
                                             <select
                                                 name="status"
                                                 value={form.status}
                                                 onChange={handleInputChange}
                                                 required
                                             >
-                                                <option value="Draft">Draft</option>
-                                                <option value="Confirmed">Confirmed</option>
+                                                <option value="Draft">
+                                                    Draft (Save for review)
+                                                </option>
+                                                <option value="Confirmed">
+                                                    Confirmed (Ready for
+                                                    dispatch)
+                                                </option>
                                             </select>
                                         </label>
                                     </div>
 
-                                    <label className="booking-field booking-field-full">
-                                        Additional instructions
+                                    <label className="bk-field bk-span-2">
+                                        <span>Additional Instructions</span>
                                         <textarea
                                             name="additionalInstructions"
                                             value={form.additionalInstructions}
                                             onChange={handleInputChange}
                                             maxLength={1000}
                                             rows={3}
-                                            placeholder="Enter additional shipment instructions"
+                                            placeholder="Dock gate codes, contact person notes, or routing preferences"
                                         />
                                     </label>
                                 </div>
 
                                 {canSelectCustomer && customerError && (
-                                    <div className="booking-error" role="alert">
+                                    <div
+                                        className="bk-alert bk-alert-error"
+                                        role="alert"
+                                    >
                                         {customerError}
                                     </div>
                                 )}
 
-                                {canSelectCustomer && customers.length === 0 &&
+                                {canSelectCustomer &&
+                                    customers.length === 0 &&
                                     !customersLoading &&
                                     !customerError && (
-                                        <div className="booking-error" role="alert">
+                                        <div
+                                            className="bk-alert bk-alert-error"
+                                            role="alert"
+                                        >
                                             No active customers are available.
-                                            Add or activate a customer before creating a booking.
+                                            Add or activate a customer before
+                                            creating a booking.
                                         </div>
                                     )}
 
                                 {formError && (
-                                    <div className="booking-error" role="alert">
+                                    <div
+                                        className="bk-alert bk-alert-error"
+                                        role="alert"
+                                    >
                                         {formError}
                                     </div>
                                 )}
                             </div>
 
-                            <div className="booking-form-actions">
+                            <div className="bk-drawer-footer">
                                 <button
                                     type="button"
-                                    className="customer-button-secondary"
+                                    className="button-secondary"
                                     onClick={closeCreateForm}
                                     disabled={saving}
                                 >
@@ -762,11 +1304,15 @@ function BookingsPage() {
                                         saving ||
                                         (canSelectCustomer &&
                                             (customersLoading ||
-                                             customers.length === 0 ||
-                                             Boolean(customerError)))
+                                                customers.length === 0 ||
+                                                Boolean(customerError)))
                                     }
                                 >
-                                    {saving ? "Creating..." : "Create Booking"}
+                                    {saving
+                                        ? "Creating..."
+                                        : consolidateTarget
+                                        ? "Create & Add to Vehicle"
+                                        : "Create Booking"}
                                 </button>
                             </div>
                         </form>
@@ -778,4 +1324,3 @@ function BookingsPage() {
 }
 
 export default BookingsPage;
-

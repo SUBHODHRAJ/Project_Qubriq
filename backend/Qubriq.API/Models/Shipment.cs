@@ -46,6 +46,13 @@ public class Shipment
 
     public string? AdditionalInstructions { get; set; }
 
+    // Actual operational milestones (Predictive Intelligence foundation)
+    public DateTime? ActualPickupAtUtc { get; set; }
+
+    public DateTime? ActualDispatchedAtUtc { get; set; }
+
+    public DateTime? ActualDeliveredAtUtc { get; set; }
+
     public Customer Customer { get; set; } = null!;
 
     public ICollection<ShipmentAssignment> Assignments { get; set; }
@@ -56,5 +63,10 @@ public class Shipment
 
     public ICollection<OptimizationRun> OptimizationRuns { get; set; }
         = new List<OptimizationRun>();
-}
 
+    public ICollection<ShipmentTrackingEvent> TrackingEvents { get; set; }
+        = new List<ShipmentTrackingEvent>();
+
+    public ICollection<ShipmentPrediction> Predictions { get; set; }
+        = new List<ShipmentPrediction>();
+}

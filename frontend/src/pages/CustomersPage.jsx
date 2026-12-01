@@ -1,7 +1,7 @@
-import "../styles/customers.css";
-import "../styles/dashboard.css";
 import { useEffect, useState } from "react";
 import { customerService } from "../services/customerService";
+import "../styles/dashboard.css";
+import "../styles/customers.css";
 
 const emptyForm = {
     companyName: "",
@@ -10,6 +10,16 @@ const emptyForm = {
     phone: "",
     address: ""
 };
+
+function getInitials(name) {
+    if (!name) return "C";
+    return name
+        .trim()
+        .split(/\s+/)
+        .slice(0, 2)
+        .map((part) => part[0]?.toUpperCase() || "")
+        .join("");
+}
 
 function CustomersPage() {
     const [customers, setCustomers] = useState([]);
@@ -35,7 +45,6 @@ function CustomersPage() {
 
             try {
                 const result = await customerService.getAll(search, status);
-
                 if (!cancelled) {
                     setCustomers(Array.isArray(result) ? result : []);
                 }
@@ -52,15 +61,21 @@ function CustomersPage() {
         }
 
         loadCustomers();
-
         return () => {
             cancelled = true;
         };
     }, [search, status, reloadToken]);
 
-function handleEdit(customer) {
-        setEditingCustomer(customer);
+    function openCreateDrawer() {
+        setSuccess("");
+        setFormError("");
+        setEditingCustomer(null);
+        setForm(emptyForm);
+        setShowForm(true);
+    }
 
+    function handleEdit(customer) {
+        setEditingCustomer(customer);
         setForm({
             companyName: customer.companyName || "",
             contactName: customer.contactName || "",
@@ -68,7 +83,6 @@ function handleEdit(customer) {
             phone: customer.phone || "",
             address: customer.address || ""
         });
-
         setFormError("");
         setSuccess("");
         setShowForm(true);
@@ -78,9 +92,11 @@ function handleEdit(customer) {
         const nextStatus = !customer.isActive;
         const action = nextStatus ? "activate" : "deactivate";
 
-        if (!window.confirm(
-            `Are you sure you want to ${action} ${customer.companyName}?`
-        )) {
+        if (
+            !window.confirm(
+                `Are you sure you want to ${action} ${customer.companyName}?`
+            )
+        ) {
             return;
         }
 
@@ -90,11 +106,11 @@ function handleEdit(customer) {
 
         try {
             await customerService.updateStatus(customer.id, nextStatus);
-
             setSuccess(
-                `Customer ${nextStatus ? "activated" : "deactivated"} successfully.`
+                `${customer.companyName} ${
+                    nextStatus ? "activated" : "deactivated"
+                } successfully.`
             );
-
             setReloadToken((value) => value + 1);
         } catch (err) {
             setError(`Unable to update customer status: ${err.message}`);
@@ -103,10 +119,8 @@ function handleEdit(customer) {
         }
     }
 
-
     function handleInputChange(event) {
         const { name, value } = event.target;
-
         setForm((current) => ({
             ...current,
             [name]: value
@@ -115,7 +129,6 @@ function handleEdit(customer) {
 
     function closeForm() {
         if (saving) return;
-
         setShowForm(false);
         setForm(emptyForm);
         setEditingCustomer(null);
@@ -145,10 +158,10 @@ function handleEdit(customer) {
         try {
             if (editingCustomer) {
                 await customerService.update(editingCustomer.id, payload);
-                setSuccess("Customer updated successfully.");
+                setSuccess(`${payload.companyName} updated successfully.`);
             } else {
                 await customerService.create(payload);
-                setSuccess("Customer created successfully.");
+                setSuccess(`${payload.companyName} added successfully.`);
             }
 
             setShowForm(false);
@@ -156,94 +169,182 @@ function handleEdit(customer) {
             setEditingCustomer(null);
             setReloadToken((value) => value + 1);
         } catch (err) {
-            setFormError(err.message || "Unable to create customer.");
+            setFormError(err.message || "Unable to save customer.");
         } finally {
             setSaving(false);
         }
     }
 
+    const totalCount = customers.length;
+    const activeCount = customers.filter((c) => c.isActive).length;
+    const inactiveCount = customers.filter((c) => !c.isActive).length;
+    const withEmailCount = customers.filter((c) => Boolean(c.email)).length;
+
     return (
-        <section className="module-page">
+        <section className="module-page cm-page">
             <div className="page-heading-row">
                 <div>
                     <h1>Customer Management</h1>
-                    <p>Manage customer accounts and contact information.</p>
+                    <p>
+                        Manage shipper accounts, primary contacts, and billing
+                        locations.
+                    </p>
                 </div>
 
                 <div className="page-actions">
                     <button
                         type="button"
+                        className="button-secondary"
+                        onClick={() => setReloadToken((v) => v + 1)}
+                        disabled={loading}
+                    >
+                        Refresh
+                    </button>
+                    <button
+                        type="button"
                         className="button-primary"
-                        onClick={() => {
-                            setSuccess("");
-                            setFormError("");
-                            setEditingCustomer(null);
-                            setForm(emptyForm);
-                            setShowForm(true);
-                        }}
+                        onClick={openCreateDrawer}
                     >
                         + Add Customer
                     </button>
                 </div>
             </div>
 
-            <div className="dashboard-card">
-                <div className="customer-toolbar">
-                    <input
-                        type="search"
-                        placeholder="Search customers..."
-                        aria-label="Search customers"
-                        value={search}
-                        onChange={(event) => setSearch(event.target.value)}
-                    />
-
-                    <select
-                        aria-label="Filter customers by status"
-                        value={status}
-                        onChange={(event) => setStatus(event.target.value)}
+            {success && (
+                <div className="cm-alert cm-alert-success" role="status">
+                    <span>{success}</span>
+                    <button
+                        type="button"
+                        className="cm-alert-dismiss"
+                        onClick={() => setSuccess("")}
+                        aria-label="Dismiss notification"
                     >
-                        <option value="">All customers</option>
-                        <option value="true">Active</option>
-                        <option value="false">Inactive</option>
-                    </select>
+                        ✕
+                    </button>
+                </div>
+            )}
+
+            {/* KPI Summary Row */}
+            <div className="cm-kpi-strip">
+                <div className="dashboard-card cm-kpi-card">
+                    <span className="cm-kpi-label">Total Accounts</span>
+                    <strong className="cm-kpi-value">{totalCount}</strong>
+                    <span className="cm-kpi-sub">Current filter view</span>
+                </div>
+                <div className="dashboard-card cm-kpi-card">
+                    <span className="cm-kpi-label">Active Shippers</span>
+                    <strong className="cm-kpi-value cm-text-green">
+                        {activeCount}
+                    </strong>
+                    <span className="cm-kpi-sub">Eligible for bookings</span>
+                </div>
+                <div className="dashboard-card cm-kpi-card">
+                    <span className="cm-kpi-label">Inactive Accounts</span>
+                    <strong className="cm-kpi-value cm-text-muted">
+                        {inactiveCount}
+                    </strong>
+                    <span className="cm-kpi-sub">Suspended or archived</span>
+                </div>
+                <div className="dashboard-card cm-kpi-card">
+                    <span className="cm-kpi-label">Verified Email</span>
+                    <strong className="cm-kpi-value cm-text-blue">
+                        {withEmailCount}
+                    </strong>
+                    <span className="cm-kpi-sub">Direct contact available</span>
+                </div>
+            </div>
+
+            {/* Directory Card */}
+            <div className="dashboard-card cm-card">
+                <div className="cm-toolbar">
+                    <div className="cm-search-box">
+                        <svg
+                            width="15"
+                            height="15"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="2"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            aria-hidden="true"
+                        >
+                            <circle cx="11" cy="11" r="8" />
+                            <line x1="21" y1="21" x2="16.65" y2="16.65" />
+                        </svg>
+                        <input
+                            type="search"
+                            placeholder="Search by company, contact person, or email..."
+                            aria-label="Search customers"
+                            value={search}
+                            onChange={(event) => setSearch(event.target.value)}
+                        />
+                    </div>
+
+                    <div className="cm-filter-pills" role="tablist">
+                        {[
+                            { value: "", label: "All Customers" },
+                            { value: "true", label: "Active" },
+                            { value: "false", label: "Inactive" }
+                        ].map((tab) => (
+                            <button
+                                key={tab.label}
+                                type="button"
+                                role="tab"
+                                aria-selected={status === tab.value}
+                                className={`cm-pill ${
+                                    status === tab.value ? "active" : ""
+                                }`}
+                                onClick={() => setStatus(tab.value)}
+                            >
+                                {tab.label}
+                            </button>
+                        ))}
+                    </div>
                 </div>
 
-                {success && (
-                    <p role="status" className="customer-success">
-                        {success}
-                    </p>
-                )}
-
                 {error && (
-                    <p role="alert" className="customer-error">
+                    <div className="cm-alert cm-alert-error" role="alert">
                         Unable to load customers: {error}
-                    </p>
+                    </div>
                 )}
 
                 {loading && (
-                    <div className="dashboard-empty">Loading customers...</div>
+                    <div className="dashboard-empty cm-empty-state">
+                        Loading customers...
+                    </div>
                 )}
 
                 {!loading && !error && customers.length === 0 && (
-                    <div className="dashboard-empty">
-                        <div className="empty-symbol" aria-hidden="true">▤</div>
+                    <div className="dashboard-empty cm-empty-state">
+                        <div className="cm-empty-icon" aria-hidden="true">
+                            🏢
+                        </div>
                         <strong>No customers found</strong>
                         <span>
-                            Customer records will appear here once they are
-                            added to the database.
+                            {search || status !== ""
+                                ? "Try clearing your search query or switching status filters."
+                                : "Add your first shipper account to begin creating bookings."}
                         </span>
+                        <button
+                            type="button"
+                            className="button-primary"
+                            onClick={openCreateDrawer}
+                        >
+                            + Add Customer
+                        </button>
                     </div>
                 )}
 
                 {!loading && !error && customers.length > 0 && (
                     <div className="activity-table-wrap">
-                        <table className="activity-table">
+                        <table className="activity-table cm-table">
                             <thead>
                                 <tr>
                                     <th>Company</th>
-                                    <th>Contact</th>
-                                    <th>Email</th>
-                                    <th>Phone</th>
+                                    <th>Primary Contact</th>
+                                    <th>Email & Phone</th>
+                                    <th>Location</th>
                                     <th>Status</th>
                                     <th>Actions</th>
                                 </tr>
@@ -251,33 +352,90 @@ function handleEdit(customer) {
                             <tbody>
                                 {customers.map((customer) => (
                                     <tr key={customer.id}>
-                                        <td>{customer.companyName}</td>
-                                        <td>{customer.contactName || "—"}</td>
-                                        <td>{customer.email || "—"}</td>
-                                        <td>{customer.phone || "—"}</td>
                                         <td>
-                                            <span className={customer.isActive ? "customer-status-active" : "customer-status-inactive"}>
-                                                {customer.isActive ? "Active" : "Inactive"}
+                                            <div className="cm-company-cell">
+                                                <span className="cm-avatar">
+                                                    {getInitials(
+                                                        customer.companyName
+                                                    )}
+                                                </span>
+                                                <div className="cm-company-meta">
+                                                    <strong>
+                                                        {customer.companyName}
+                                                    </strong>
+                                                    <small>
+                                                        ID #{customer.id}
+                                                    </small>
+                                                </div>
+                                            </div>
+                                        </td>
+                                        <td className="cm-contact-cell">
+                                            {customer.contactName || "—"}
+                                        </td>
+                                        <td>
+                                            <div className="cm-contact-stack">
+                                                <span>
+                                                    {customer.email || "—"}
+                                                </span>
+                                                <small>
+                                                    {customer.phone ||
+                                                        "No phone"}
+                                                </small>
+                                            </div>
+                                        </td>
+                                        <td
+                                            className="cm-address-cell"
+                                            title={customer.address || ""}
+                                        >
+                                            {customer.address || "—"}
+                                        </td>
+                                        <td>
+                                            <span
+                                                className={
+                                                    customer.isActive
+                                                        ? "cm-badge cm-badge-active"
+                                                        : "cm-badge cm-badge-inactive"
+                                                }
+                                            >
+                                                {customer.isActive
+                                                    ? "Active"
+                                                    : "Inactive"}
                                             </span>
                                         </td>
                                         <td>
-                                            <div className="customer-row-actions">
+                                            <div className="cm-row-actions">
                                                 <button
                                                     type="button"
-                                                    className="customer-action-edit"
-                                                    onClick={() => handleEdit(customer)}
+                                                    className="cm-action-btn edit"
+                                                    onClick={() =>
+                                                        handleEdit(customer)
+                                                    }
                                                 >
                                                     Edit
                                                 </button>
                                                 <button
                                                     type="button"
-                                                    className={customer.isActive ? "customer-action-deactivate" : "customer-action-activate"}
-                                                    disabled={statusUpdatingId === customer.id}
-                                                    onClick={() => handleStatusChange(customer)}
+                                                    className={`cm-action-btn ${
+                                                        customer.isActive
+                                                            ? "deactivate"
+                                                            : "activate"
+                                                    }`}
+                                                    disabled={
+                                                        statusUpdatingId ===
+                                                        customer.id
+                                                    }
+                                                    onClick={() =>
+                                                        handleStatusChange(
+                                                            customer
+                                                        )
+                                                    }
                                                 >
-                                                    {statusUpdatingId === customer.id
+                                                    {statusUpdatingId ===
+                                                    customer.id
                                                         ? "Updating..."
-                                                        : customer.isActive ? "Deactivate" : "Activate"}
+                                                        : customer.isActive
+                                                        ? "Deactivate"
+                                                        : "Activate"}
                                                 </button>
                                             </div>
                                         </td>
@@ -287,112 +445,145 @@ function handleEdit(customer) {
                         </table>
                     </div>
                 )}
+
+                {!loading && !error && customers.length > 0 && (
+                    <div className="cm-footer">
+                        Showing {customers.length} customer account
+                        {customers.length === 1 ? "" : "s"}
+                    </div>
+                )}
             </div>
 
+            {/* Slide-Over Add / Edit Customer Drawer */}
             {showForm && (
                 <div
-                    className="customer-modal-overlay"
+                    className="cm-drawer-backdrop"
                     onMouseDown={(event) => {
                         if (event.target === event.currentTarget) closeForm();
                     }}
                 >
                     <section
-                        className="customer-modal"
+                        className="cm-drawer"
                         role="dialog"
                         aria-modal="true"
                         aria-labelledby="customer-modal-title"
                     >
-                        <div className="customer-modal-header">
+                        <div className="cm-drawer-header">
                             <div>
-                                <h2 id="customer-modal-title">{editingCustomer ? "Edit Customer" : "Add Customer"}</h2>
-                                <p>Enter the customer's company and contact details.</p>
+                                <h2 id="customer-modal-title">
+                                    {editingCustomer
+                                        ? "Edit Customer"
+                                        : "Add Customer"}
+                                </h2>
+                                <p>
+                                    {editingCustomer
+                                        ? `Update account details for ${editingCustomer.companyName}.`
+                                        : "Register a new shipper organization and primary contact."}
+                                </p>
                             </div>
 
                             <button
                                 type="button"
-                                className="customer-close-button"
+                                className="cm-close-btn"
                                 onClick={closeForm}
                                 disabled={saving}
                                 aria-label="Close form"
                             >
-                                ×
+                                ✕
                             </button>
                         </div>
 
-                        <form onSubmit={handleSubmit}>
-                            <div className="customer-form-grid">
-                                <label className="customer-field customer-field-full">
-                                    Company Name <span>*</span>
-                                    <input
-                                        name="companyName"
-                                        value={form.companyName}
-                                        onChange={handleInputChange}
-                                        placeholder="Enter company name"
-                                        minLength={2}
-                                        maxLength={200}
-                                        required
-                                        autoFocus
-                                    />
-                                </label>
+                        <form className="cm-drawer-form" onSubmit={handleSubmit}>
+                            <div className="cm-drawer-body">
+                                <div className="cm-section">
+                                    <h3>1. Organization Details</h3>
 
-                                <label className="customer-field">
-                                    Contact Person
-                                    <input
-                                        name="contactName"
-                                        value={form.contactName}
-                                        onChange={handleInputChange}
-                                        placeholder="Enter contact name"
-                                        maxLength={150}
-                                    />
-                                </label>
+                                    <div className="cm-grid-2">
+                                        <label className="cm-field cm-span-2">
+                                            <span>
+                                                Company Name <em>*</em>
+                                            </span>
+                                            <input
+                                                name="companyName"
+                                                value={form.companyName}
+                                                onChange={handleInputChange}
+                                                placeholder="e.g. Southern Auto Components Ltd"
+                                                minLength={2}
+                                                maxLength={200}
+                                                required
+                                                autoFocus
+                                            />
+                                        </label>
 
-                                <label className="customer-field">
-                                    Email Address
-                                    <input
-                                        type="email"
-                                        name="email"
-                                        value={form.email}
-                                        onChange={handleInputChange}
-                                        placeholder="name@company.com"
-                                        maxLength={254}
-                                    />
-                                </label>
+                                        <label className="cm-field cm-span-2">
+                                            <span>Registered Address</span>
+                                            <textarea
+                                                name="address"
+                                                value={form.address}
+                                                onChange={handleInputChange}
+                                                placeholder="Street address, industrial estate, city, state"
+                                                maxLength={500}
+                                                rows={3}
+                                            />
+                                        </label>
+                                    </div>
+                                </div>
 
-                                <label className="customer-field">
-                                    Phone Number
-                                    <input
-                                        type="tel"
-                                        name="phone"
-                                        value={form.phone}
-                                        onChange={handleInputChange}
-                                        placeholder="Enter phone number"
-                                        maxLength={30}
-                                    />
-                                </label>
+                                <div className="cm-section">
+                                    <h3>2. Primary Contact</h3>
 
-                                <label className="customer-field customer-field-full">
-                                    Address
-                                    <textarea
-                                        name="address"
-                                        value={form.address}
-                                        onChange={handleInputChange}
-                                        placeholder="Enter company address"
-                                        maxLength={500}
-                                        rows={3}
-                                    />
-                                </label>
+                                    <div className="cm-grid-2">
+                                        <label className="cm-field cm-span-2">
+                                            <span>Contact Person</span>
+                                            <input
+                                                name="contactName"
+                                                value={form.contactName}
+                                                onChange={handleInputChange}
+                                                placeholder="Full name of logistics coordinator"
+                                                maxLength={150}
+                                            />
+                                        </label>
+
+                                        <label className="cm-field">
+                                            <span>Email Address</span>
+                                            <input
+                                                type="email"
+                                                name="email"
+                                                value={form.email}
+                                                onChange={handleInputChange}
+                                                placeholder="logistics@company.com"
+                                                maxLength={254}
+                                            />
+                                        </label>
+
+                                        <label className="cm-field">
+                                            <span>Phone Number</span>
+                                            <input
+                                                type="tel"
+                                                name="phone"
+                                                value={form.phone}
+                                                onChange={handleInputChange}
+                                                placeholder="+91 98400 00000"
+                                                maxLength={30}
+                                            />
+                                        </label>
+                                    </div>
+                                </div>
+
+                                {formError && (
+                                    <div
+                                        className="cm-alert cm-alert-error"
+                                        role="alert"
+                                    >
+                                        {formError}
+                                    </div>
+                                )}
                             </div>
 
-                            {formError && (
-                                <p role="alert" className="customer-error customer-form-error">
-                                    {formError}
-                                </p>
-                            )}
-
-                            <div className="customer-form-actions">
+                            <div className="cm-drawer-footer">
                                 <button
                                     type="button"
-                                    className="customer-button-secondary"
+                                    className="button-secondary"
                                     onClick={closeForm}
                                     disabled={saving}
                                 >
@@ -404,7 +595,11 @@ function handleEdit(customer) {
                                     className="button-primary"
                                     disabled={saving}
                                 >
-                                    {saving ? "Saving..." : editingCustomer ? "Update Customer" : "Save Customer"}
+                                    {saving
+                                        ? "Saving..."
+                                        : editingCustomer
+                                        ? "Update Customer"
+                                        : "Save Customer"}
                                 </button>
                             </div>
                         </form>

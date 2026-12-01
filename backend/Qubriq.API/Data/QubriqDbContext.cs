@@ -9,7 +9,12 @@ public class QubriqDbContext : DbContext
         : base(options)
     {
     }
-
+    // Predictive Intelligence
+    public DbSet<HistoricalLaneRecord> HistoricalLaneRecords => Set<HistoricalLaneRecord>();
+    public DbSet<ShipmentTrackingEvent> ShipmentTrackingEvents => Set<ShipmentTrackingEvent>();
+    public DbSet<ShipmentPrediction> ShipmentPredictions => Set<ShipmentPrediction>();
+    public DbSet<PredictionAlert> PredictionAlerts => Set<PredictionAlert>();
+    public DbSet<PredictionActual> PredictionActuals => Set<PredictionActual>();
     public DbSet<User> Users => Set<User>();
     public DbSet<AccountRegistrationPolicy> AccountRegistrationPolicies => Set<AccountRegistrationPolicy>();
     public DbSet<Role> Roles => Set<Role>();
@@ -38,6 +43,18 @@ public class QubriqDbContext : DbContext
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        modelBuilder.Entity<HistoricalLaneRecord>(entity =>
+        {
+            entity.ToTable("HistoricalLaneRecords");
+            entity.HasKey(x => x.Id);
+
+            entity.Property(x => x.Origin).HasMaxLength(250).IsRequired();
+            entity.Property(x => x.Destination).HasMaxLength(250).IsRequired();
+            entity.Property(x => x.CargoWeightKg).HasPrecision(12, 2);
+
+            entity.HasIndex(x => new { x.Origin, x.Destination });
+            entity.HasIndex(x => x.DeliveredAtUtc);
+        });
         base.OnModelCreating(modelBuilder);
 
         modelBuilder.Entity<AccountRegistrationPolicy>(entity =>
@@ -663,7 +680,110 @@ public class QubriqDbContext : DbContext
         modelBuilder.Entity<WhatsAppMessage>()
             .HasIndex(m => m.MetaMessageId)
             .IsUnique();
+
+            // ==========================================
+        // PREDICTIVE INTELLIGENCE
+        // ==========================================
+
+        modelBuilder.Entity<ShipmentTrackingEvent>(entity =>
+        {
+            entity.ToTable("ShipmentTrackingEvents");
+            entity.HasKey(x => x.Id);
+
+            entity.Property(x => x.Status).HasMaxLength(40).IsRequired();
+            entity.Property(x => x.Location).HasMaxLength(250);
+            entity.Property(x => x.Latitude).HasPrecision(10, 7);
+            entity.Property(x => x.Longitude).HasPrecision(10, 7);
+            entity.Property(x => x.Description).HasMaxLength(500);
+            entity.Property(x => x.Source).HasMaxLength(40).IsRequired();
+
+            entity.HasOne(x => x.Shipment)
+                .WithMany(x => x.TrackingEvents)
+                .HasForeignKey(x => x.ShipmentId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(x => x.RecordedByUser)
+                .WithMany()
+                .HasForeignKey(x => x.RecordedByUserId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            entity.HasIndex(x => x.ShipmentId);
+            entity.HasIndex(x => x.EventTimestampUtc);
+            entity.HasIndex(x => new { x.ShipmentId, x.EventTimestampUtc });
+        });
+
+        modelBuilder.Entity<ShipmentPrediction>(entity =>
+        {
+            entity.ToTable("ShipmentPredictions");
+            entity.HasKey(x => x.Id);
+
+            entity.Property(x => x.DelayProbability).HasPrecision(5, 2);
+            entity.Property(x => x.RiskLevel).HasMaxLength(20).IsRequired();
+            entity.Property(x => x.ConfidenceScore).HasPrecision(5, 2);
+            entity.Property(x => x.FactorsJson).HasColumnType("longtext");
+            entity.Property(x => x.ModelVersion).HasMaxLength(60).IsRequired();
+
+            entity.HasOne(x => x.Shipment)
+                .WithMany(x => x.Predictions)
+                .HasForeignKey(x => x.ShipmentId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasIndex(x => x.ShipmentId);
+            entity.HasIndex(x => x.RiskLevel);
+            entity.HasIndex(x => x.CreatedAtUtc);
+        });
+
+        modelBuilder.Entity<PredictionAlert>(entity =>
+        {
+            entity.ToTable("PredictionAlerts");
+            entity.HasKey(x => x.Id);
+
+            entity.Property(x => x.AlertType).HasMaxLength(50).IsRequired();
+            entity.Property(x => x.Severity).HasMaxLength(20).IsRequired();
+            entity.Property(x => x.Title).HasMaxLength(200).IsRequired();
+            entity.Property(x => x.Message).HasMaxLength(1000).IsRequired();
+            entity.Property(x => x.RecommendedAction).HasMaxLength(500);
+
+            entity.HasOne(x => x.Shipment)
+                .WithMany()
+                .HasForeignKey(x => x.ShipmentId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(x => x.ShipmentPrediction)
+                .WithMany(x => x.Alerts)
+                .HasForeignKey(x => x.ShipmentPredictionId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            entity.HasOne(x => x.AcknowledgedByUser)
+                .WithMany()
+                .HasForeignKey(x => x.AcknowledgedByUserId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            entity.HasIndex(x => x.ShipmentId);
+            entity.HasIndex(x => new { x.IsAcknowledged, x.Severity });
+            entity.HasIndex(x => x.CreatedAtUtc);
+        });
+
+        modelBuilder.Entity<PredictionActual>(entity =>
+        {
+            entity.ToTable("PredictionActuals");
+            entity.HasKey(x => x.Id);
+
+            entity.HasOne(x => x.Shipment)
+                .WithMany()
+                .HasForeignKey(x => x.ShipmentId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(x => x.ShipmentPrediction)
+                .WithOne(x => x.Actual)
+                .HasForeignKey<PredictionActual>(x => x.ShipmentPredictionId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasIndex(x => x.ShipmentId);
+            entity.HasIndex(x => x.ShipmentPredictionId).IsUnique();
+        });
     }
+    
 }
 
 

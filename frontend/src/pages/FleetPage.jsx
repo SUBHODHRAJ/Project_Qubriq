@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { fleetService } from "../services/fleetService";
+import { loadOptimizationService } from "../services/loadOptimizationService";
 import "../styles/dashboard.css";
 import "../styles/dispatcher.css";
 import "../styles/fleet-planning.css";
@@ -20,9 +22,11 @@ const vehicleVolume = vehicle => {
 const statusClass = status => String(status || "").toLowerCase().replace(/[^a-z0-9]+/g, "-");
 
 function FleetPage() {
+    const navigate = useNavigate();
     const [vehicles, setVehicles] = useState([]);
     const [drivers, setDrivers] = useState([]);
     const [assignments, setAssignments] = useState([]);
+    const [activeLoadPlans, setActiveLoadPlans] = useState([]);
     const [shipments, setShipments] = useState([]);
     const [tab, setTab] = useState("overview");
     const [loading, setLoading] = useState(true);
@@ -40,14 +44,18 @@ function FleetPage() {
         setLoading(true);
         setError("");
         const results = await Promise.allSettled([
-            fleetService.getVehicles(), fleetService.getDrivers(),
-            fleetService.getAssignments(), fleetService.getShipments()
+            fleetService.getVehicles(),
+            fleetService.getDrivers(),
+            fleetService.getAssignments(),
+            fleetService.getShipments(),
+            loadOptimizationService.getAssignedShipments()
         ]);
         if (results[0].status === "fulfilled") setVehicles(results[0].value || []);
         if (results[1].status === "fulfilled") setDrivers(results[1].value || []);
         if (results[2].status === "fulfilled") setAssignments(results[2].value || []);
         if (results[3].status === "fulfilled") setShipments(results[3].value || []);
-        const failed = results.find(result => result.status === "rejected");
+        if (results[4].status === "fulfilled") setActiveLoadPlans(Array.isArray(results[4].value) ? results[4].value : []);
+        const failed = results.slice(0, 4).find(result => result.status === "rejected");
         if (failed) setError(failed.reason?.message || "Some fleet information could not be loaded.");
         setLoading(false);
     }, []);
@@ -63,6 +71,17 @@ function FleetPage() {
     const totalPayload = vehicles.reduce((sum, item) => sum + Number(item.capacityKg || 0), 0);
     const totalVolume = vehicles.reduce((sum, item) => sum + (vehicleVolume(item) || 0), 0);
     const activeAssignments = assignments.filter(item => !["Delivered", "Cancelled", "Completed"].includes(item.status));
+
+    const matchingAssignedVehicles = useMemo(() => {
+        if (!selectedShipment) return [];
+        const targetDest = (selectedShipment.destination || selectedShipment.deliveryLocation || "").trim().toLowerCase();
+        if (!targetDest) return [];
+        return activeLoadPlans.filter(plan => {
+            const planDest = (plan.destination || "").trim().toLowerCase();
+            return planDest === targetDest && plan.trackingNumber !== selectedShipment.trackingNumber;
+        });
+    }, [selectedShipment, activeLoadPlans]);
+
     const filteredVehicles = useMemo(() => vehicles.filter(item => {
         const term = vehicleSearch.trim().toLowerCase();
         const matchesSearch = !term || `${item.registrationNumber} ${item.vehicleType}`.toLowerCase().includes(term);
@@ -141,6 +160,15 @@ function FleetPage() {
             setMessage(`${type === "vehicle" ? item.registrationNumber : item.fullName} status updated.`);
             await load();
         } catch (err) { setError(err.message || "Unable to update status."); }
+    }
+
+    function consolidateIntoExistingVehicle(plan, trackingNumber) {
+        navigate("/app/load-optimization", {
+            state: {
+                preselectAssignmentKey: `${plan.shipmentId}:${plan.vehicleId}`,
+                consolidateBookingId: trackingNumber
+            }
+        });
     }
 
     const tabs = [
@@ -322,11 +350,48 @@ function FleetPage() {
                                 <div className="fleet-panel-heading"><div><h2>Allocate a shipment</h2><p>Choose a confirmed shipment, an available driver and a vehicle that can carry its recorded payload.</p></div></div>
                                 <form onSubmit={submitAssignment} className="fleet-form">
                                     <div className="fleet-form-grid fleet-assignment-form-grid">
-                                        <label>Confirmed shipment<select required value={assignmentForm.shipmentId} onChange={e => setAssignmentForm({ ...assignmentForm, shipmentId: e.target.value })}><option value="">Select shipment</option>{shipments.map(item => <option key={item.id} value={item.id}>{item.trackingNumber} — {item.customer}</option>)}</select></label>
+                                        <label>Confirmed shipment<select required value={assignmentForm.shipmentId} onChange={e => setAssignmentForm({ ...assignmentForm, shipmentId: e.target.value })}><option value="">Select shipment</option>{shipments.map(item => <option key={item.id} value={item.id}>{item.trackingNumber} — {item.customer}{item.destination ? ` (${item.destination})` : ""}</option>)}</select></label>
                                         <label>Available driver<select required value={assignmentForm.driverId} onChange={e => setAssignmentForm({ ...assignmentForm, driverId: e.target.value })}><option value="">Select driver</option>{availableDrivers.map(item => <option key={item.id} value={item.id}>{item.fullName}</option>)}</select></label>
                                         <label>Available vehicle<select required value={assignmentForm.vehicleId} onChange={e => setAssignmentForm({ ...assignmentForm, vehicleId: e.target.value })}><option value="">Select vehicle</option>{eligibleVehicles.map(item => <option key={item.id} value={item.id}>{item.registrationNumber} · {item.vehicleType} · {formatNumber(item.capacityKg)} kg</option>)}</select></label>
                                     </div>
-                                    {selectedShipment && <div className="fleet-shipment-summary"><strong>Shipment requirements</strong><div><span>Tracking ID<b>{selectedShipment.trackingNumber}</b></span><span>Cargo weight<b>{selectedShipment.weightKg == null ? "Not recorded" : `${formatNumber(selectedShipment.weightKg)} kg`}</b></span><span>Package count<b>{selectedShipment.packageCount ?? "Not recorded"}</b></span><span>Dimensions<b>{selectedShipment.lengthCm && selectedShipment.widthCm && selectedShipment.heightCm ? `${selectedShipment.lengthCm} × ${selectedShipment.widthCm} × ${selectedShipment.heightCm} cm` : "Not recorded"}</b></span></div></div>}
+                                    {selectedShipment && (
+                                        <>
+                                            <div className="fleet-shipment-summary">
+                                                <strong>Shipment requirements</strong>
+                                                <div>
+                                                    <span>Tracking ID<b>{selectedShipment.trackingNumber}</b></span>
+                                                    <span>Destination<b>{selectedShipment.destination || "Not recorded"}</b></span>
+                                                    <span>Cargo weight<b>{selectedShipment.weightKg == null ? "Not recorded" : `${formatNumber(selectedShipment.weightKg)} kg`}</b></span>
+                                                    <span>Dimensions<b>{selectedShipment.lengthCm && selectedShipment.widthCm && selectedShipment.heightCm ? `${selectedShipment.lengthCm} × ${selectedShipment.widthCm} × ${selectedShipment.heightCm} cm` : "Not recorded"}</b></span>
+                                                </div>
+                                            </div>
+
+                                            {matchingAssignedVehicles.length > 0 && (
+                                                <div className="fleet-consolidate-banner">
+                                                    <div>
+                                                        <strong>Same-Destination Vehicle Already Assigned ({selectedShipment.destination})</strong>
+                                                        <span>
+                                                            {availableDrivers.length === 0 || eligibleVehicles.length === 0
+                                                                ? "No standalone drivers/vehicles are free, or you can consolidate this shipment onto an active vehicle already heading to the same destination:"
+                                                                : "An active vehicle is already scheduled for this delivery point. You can add this shipment directly to its 3D load plan:"}
+                                                        </span>
+                                                    </div>
+                                                    <div className="fleet-consolidate-actions">
+                                                        {matchingAssignedVehicles.map(plan => (
+                                                            <button
+                                                                key={`${plan.shipmentId}:${plan.vehicleId}`}
+                                                                type="button"
+                                                                className="fleet-consolidate-btn"
+                                                                onClick={() => consolidateIntoExistingVehicle(plan, selectedShipment.trackingNumber)}
+                                                            >
+                                                                + Consolidate onto {plan.registrationNumber} ({plan.vehicleType || "Vehicle"} · {plan.trackingNumber} · Max {formatNumber(plan.capacityKg)} kg)
+                                                            </button>
+                                                        ))}
+                                                    </div>
+                                                </div>
+                                            )}
+                                        </>
+                                    )}
                                     <div className="fleet-form-footer"><p>Vehicle suitability should be confirmed against both payload and cargo dimensions before loading.</p><button className="button-primary" disabled={saving || !shipments.length || !availableDrivers.length || !eligibleVehicles.length}>{saving ? "Assigning…" : "Confirm assignment"}</button></div>
                                 </form>
                             </section>
