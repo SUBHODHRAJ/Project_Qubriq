@@ -258,6 +258,47 @@ namespace Qubriq.API.Migrations
                     b.ToTable("ExternalLogins", (string)null);
                 });
 
+            modelBuilder.Entity("Qubriq.API.Models.HistoricalLaneRecord", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    b.Property<decimal?>("CargoWeightKg")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("decimal(12,2)");
+
+                    b.Property<DateTime>("DeliveredAtUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("Destination")
+                        .IsRequired()
+                        .HasMaxLength(250)
+                        .HasColumnType("varchar(250)");
+
+                    b.Property<DateTime>("DispatchedAtUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<bool>("IsFragile")
+                        .HasColumnType("tinyint(1)");
+
+                    b.Property<string>("Origin")
+                        .IsRequired()
+                        .HasMaxLength(250)
+                        .HasColumnType("varchar(250)");
+
+                    b.Property<DateTime?>("PromisedDeliveryUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DeliveredAtUtc");
+
+                    b.HasIndex("Origin", "Destination");
+
+                    b.ToTable("HistoricalLaneRecords", (string)null);
+                });
+
             modelBuilder.Entity("Qubriq.API.Models.LoadingPlanApproval", b =>
                 {
                     b.Property<long>("Id")
@@ -490,6 +531,106 @@ namespace Qubriq.API.Migrations
                     b.ToTable("Permissions", (string)null);
                 });
 
+            modelBuilder.Entity("Qubriq.API.Models.PredictionActual", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("AbsoluteErrorMinutes")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("ActualDeliveredAtUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<int>("EtaErrorMinutes")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("RecordedAtUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<long>("ShipmentId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("ShipmentPredictionId")
+                        .HasColumnType("bigint");
+
+                    b.Property<bool>("WasActuallyLate")
+                        .HasColumnType("tinyint(1)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ShipmentId");
+
+                    b.HasIndex("ShipmentPredictionId")
+                        .IsUnique();
+
+                    b.ToTable("PredictionActuals", (string)null);
+                });
+
+            modelBuilder.Entity("Qubriq.API.Models.PredictionAlert", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime?>("AcknowledgedAtUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<long?>("AcknowledgedByUserId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("AlertType")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("varchar(50)");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<bool>("IsAcknowledged")
+                        .HasColumnType("tinyint(1)");
+
+                    b.Property<string>("Message")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("varchar(1000)");
+
+                    b.Property<string>("RecommendedAction")
+                        .HasMaxLength(500)
+                        .HasColumnType("varchar(500)");
+
+                    b.Property<string>("Severity")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("varchar(20)");
+
+                    b.Property<long>("ShipmentId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long?>("ShipmentPredictionId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("varchar(200)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AcknowledgedByUserId");
+
+                    b.HasIndex("CreatedAtUtc");
+
+                    b.HasIndex("ShipmentId");
+
+                    b.HasIndex("ShipmentPredictionId");
+
+                    b.HasIndex("IsAcknowledged", "Severity");
+
+                    b.ToTable("PredictionAlerts", (string)null);
+                });
+
             modelBuilder.Entity("Qubriq.API.Models.Role", b =>
                 {
                     b.Property<long>("Id")
@@ -539,6 +680,15 @@ namespace Qubriq.API.Migrations
                     b.Property<long>("Id")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("bigint");
+
+                    b.Property<DateTime?>("ActualDeliveredAtUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<DateTime?>("ActualDispatchedAtUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<DateTime?>("ActualPickupAtUtc")
+                        .HasColumnType("datetime(6)");
 
                     b.Property<string>("AdditionalInstructions")
                         .HasMaxLength(1000)
@@ -723,6 +873,62 @@ namespace Qubriq.API.Migrations
                     b.ToTable("ShipmentPackages", (string)null);
                 });
 
+            modelBuilder.Entity("Qubriq.API.Models.ShipmentPrediction", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    b.Property<decimal>("ConfidenceScore")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("decimal(5,2)");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<decimal>("DelayProbability")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("decimal(5,2)");
+
+                    b.Property<string>("FactorsJson")
+                        .HasColumnType("longtext");
+
+                    b.Property<bool>("IsSyntheticSeed")
+                        .HasColumnType("tinyint(1)");
+
+                    b.Property<string>("ModelVersion")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("varchar(60)");
+
+                    b.Property<int>("PredictedDelayMinutes")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("PredictedEtaUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<DateTime?>("PromisedDeliveryUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("RiskLevel")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("varchar(20)");
+
+                    b.Property<long>("ShipmentId")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreatedAtUtc");
+
+                    b.HasIndex("RiskLevel");
+
+                    b.HasIndex("ShipmentId");
+
+                    b.ToTable("ShipmentPredictions", (string)null);
+                });
+
             modelBuilder.Entity("Qubriq.API.Models.ShipmentRecipient", b =>
                 {
                     b.Property<long>("Id")
@@ -746,6 +952,60 @@ namespace Qubriq.API.Migrations
                         .IsUnique();
 
                     b.ToTable("ShipmentRecipients", (string)null);
+                });
+
+            modelBuilder.Entity("Qubriq.API.Models.ShipmentTrackingEvent", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(500)
+                        .HasColumnType("varchar(500)");
+
+                    b.Property<DateTime>("EventTimestampUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<decimal?>("Latitude")
+                        .HasPrecision(10, 7)
+                        .HasColumnType("decimal(10,7)");
+
+                    b.Property<string>("Location")
+                        .HasMaxLength(250)
+                        .HasColumnType("varchar(250)");
+
+                    b.Property<decimal?>("Longitude")
+                        .HasPrecision(10, 7)
+                        .HasColumnType("decimal(10,7)");
+
+                    b.Property<long?>("RecordedByUserId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("ShipmentId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("varchar(40)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("varchar(40)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("EventTimestampUtc");
+
+                    b.HasIndex("RecordedByUserId");
+
+                    b.HasIndex("ShipmentId");
+
+                    b.HasIndex("ShipmentId", "EventTimestampUtc");
+
+                    b.ToTable("ShipmentTrackingEvents", (string)null);
                 });
 
             modelBuilder.Entity("Qubriq.API.Models.User", b =>
@@ -858,6 +1118,177 @@ namespace Qubriq.API.Migrations
                         .IsUnique();
 
                     b.ToTable("Vehicles", (string)null);
+                });
+
+            modelBuilder.Entity("Qubriq.API.Models.WhatsAppConversation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("char(36)");
+
+                    b.Property<int?>("AssignedDispatcherId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Bsuid")
+                        .HasMaxLength(128)
+                        .HasColumnType("varchar(128)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<long?>("CustomerId")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime?>("LastCustomerMessageAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("PhoneNumber")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("varchar(32)");
+
+                    b.Property<string>("ProfileName")
+                        .HasMaxLength(150)
+                        .HasColumnType("varchar(150)");
+
+                    b.Property<long?>("RecipientId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("varchar(32)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Bsuid");
+
+                    b.HasIndex("PhoneNumber");
+
+                    b.ToTable("WhatsAppConversations");
+                });
+
+            modelBuilder.Entity("Qubriq.API.Models.WhatsAppKnowledgeBase", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    b.Property<string>("Answer")
+                        .IsRequired()
+                        .HasColumnType("longtext");
+
+                    b.Property<string>("Category")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("varchar(64)");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("tinyint(1)");
+
+                    b.Property<string>("Question")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("varchar(300)");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("WhatsAppKnowledgeBases");
+                });
+
+            modelBuilder.Entity("Qubriq.API.Models.WhatsAppMessage", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("char(36)");
+
+                    b.Property<string>("Content")
+                        .IsRequired()
+                        .HasColumnType("longtext");
+
+                    b.Property<Guid>("ConversationId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<string>("DeliveryStatus")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("varchar(24)");
+
+                    b.Property<string>("Direction")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("varchar(16)");
+
+                    b.Property<string>("MetaMessageId")
+                        .HasMaxLength(128)
+                        .HasColumnType("varchar(128)");
+
+                    b.Property<string>("SenderType")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("varchar(24)");
+
+                    b.Property<DateTime>("Timestamp")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("ToolInvoked")
+                        .HasMaxLength(64)
+                        .HasColumnType("varchar(64)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ConversationId");
+
+                    b.HasIndex("MetaMessageId")
+                        .IsUnique();
+
+                    b.ToTable("WhatsAppMessages");
+                });
+
+            modelBuilder.Entity("Qubriq.API.Models.WhatsAppOutbox", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("char(36)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("ErrorMessage")
+                        .HasColumnType("longtext");
+
+                    b.Property<string>("MessageType")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("varchar(64)");
+
+                    b.Property<string>("PayloadJson")
+                        .IsRequired()
+                        .HasColumnType("longtext");
+
+                    b.Property<DateTime?>("ProcessedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("RecipientPhone")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("varchar(32)");
+
+                    b.Property<int>("RetryCount")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("varchar(24)");
+
+                    b.Property<string>("TemplateName")
+                        .HasMaxLength(128)
+                        .HasColumnType("varchar(128)");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("WhatsAppOutboxes");
                 });
 
             modelBuilder.Entity("Qubriq.API.Models.AuditLog", b =>
@@ -985,6 +1416,50 @@ namespace Qubriq.API.Migrations
                     b.Navigation("ShipmentPackage");
                 });
 
+            modelBuilder.Entity("Qubriq.API.Models.PredictionActual", b =>
+                {
+                    b.HasOne("Qubriq.API.Models.Shipment", "Shipment")
+                        .WithMany()
+                        .HasForeignKey("ShipmentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Qubriq.API.Models.ShipmentPrediction", "ShipmentPrediction")
+                        .WithOne("Actual")
+                        .HasForeignKey("Qubriq.API.Models.PredictionActual", "ShipmentPredictionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Shipment");
+
+                    b.Navigation("ShipmentPrediction");
+                });
+
+            modelBuilder.Entity("Qubriq.API.Models.PredictionAlert", b =>
+                {
+                    b.HasOne("Qubriq.API.Models.User", "AcknowledgedByUser")
+                        .WithMany()
+                        .HasForeignKey("AcknowledgedByUserId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("Qubriq.API.Models.Shipment", "Shipment")
+                        .WithMany()
+                        .HasForeignKey("ShipmentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Qubriq.API.Models.ShipmentPrediction", "ShipmentPrediction")
+                        .WithMany("Alerts")
+                        .HasForeignKey("ShipmentPredictionId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("AcknowledgedByUser");
+
+                    b.Navigation("Shipment");
+
+                    b.Navigation("ShipmentPrediction");
+                });
+
             modelBuilder.Entity("Qubriq.API.Models.RolePermission", b =>
                 {
                     b.HasOne("Qubriq.API.Models.Permission", "Permission")
@@ -1053,6 +1528,17 @@ namespace Qubriq.API.Migrations
                     b.Navigation("Shipment");
                 });
 
+            modelBuilder.Entity("Qubriq.API.Models.ShipmentPrediction", b =>
+                {
+                    b.HasOne("Qubriq.API.Models.Shipment", "Shipment")
+                        .WithMany("Predictions")
+                        .HasForeignKey("ShipmentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Shipment");
+                });
+
             modelBuilder.Entity("Qubriq.API.Models.ShipmentRecipient", b =>
                 {
                     b.HasOne("Qubriq.API.Models.Shipment", "Shipment")
@@ -1072,6 +1558,24 @@ namespace Qubriq.API.Migrations
                     b.Navigation("User");
                 });
 
+            modelBuilder.Entity("Qubriq.API.Models.ShipmentTrackingEvent", b =>
+                {
+                    b.HasOne("Qubriq.API.Models.User", "RecordedByUser")
+                        .WithMany()
+                        .HasForeignKey("RecordedByUserId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("Qubriq.API.Models.Shipment", "Shipment")
+                        .WithMany("TrackingEvents")
+                        .HasForeignKey("ShipmentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("RecordedByUser");
+
+                    b.Navigation("Shipment");
+                });
+
             modelBuilder.Entity("Qubriq.API.Models.UserRole", b =>
                 {
                     b.HasOne("Qubriq.API.Models.Role", "Role")
@@ -1089,6 +1593,17 @@ namespace Qubriq.API.Migrations
                     b.Navigation("Role");
 
                     b.Navigation("User");
+                });
+
+            modelBuilder.Entity("Qubriq.API.Models.WhatsAppMessage", b =>
+                {
+                    b.HasOne("Qubriq.API.Models.WhatsAppConversation", "Conversation")
+                        .WithMany("Messages")
+                        .HasForeignKey("ConversationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Conversation");
                 });
 
             modelBuilder.Entity("Qubriq.API.Models.Customer", b =>
@@ -1127,11 +1642,22 @@ namespace Qubriq.API.Migrations
                     b.Navigation("OptimizationRuns");
 
                     b.Navigation("Packages");
+
+                    b.Navigation("Predictions");
+
+                    b.Navigation("TrackingEvents");
                 });
 
             modelBuilder.Entity("Qubriq.API.Models.ShipmentPackage", b =>
                 {
                     b.Navigation("Placements");
+                });
+
+            modelBuilder.Entity("Qubriq.API.Models.ShipmentPrediction", b =>
+                {
+                    b.Navigation("Actual");
+
+                    b.Navigation("Alerts");
                 });
 
             modelBuilder.Entity("Qubriq.API.Models.User", b =>
@@ -1156,6 +1682,11 @@ namespace Qubriq.API.Migrations
                     b.Navigation("Assignments");
 
                     b.Navigation("OptimizationRuns");
+                });
+
+            modelBuilder.Entity("Qubriq.API.Models.WhatsAppConversation", b =>
+                {
+                    b.Navigation("Messages");
                 });
 #pragma warning restore 612, 618
         }

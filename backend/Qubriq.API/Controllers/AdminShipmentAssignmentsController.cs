@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Qubriq.API.Data;
 using Qubriq.API.Models;
+using Qubriq.API.Services.PredictiveIntelligence;
 
 namespace Qubriq.API.Controllers;
 
@@ -14,11 +15,20 @@ namespace Qubriq.API.Controllers;
 public class AdminShipmentAssignmentsController : ControllerBase
 {
     private readonly QubriqDbContext _db;
+    private readonly PredictiveIntelligenceService _predictive;
+
+    public AdminShipmentAssignmentsController(
+        QubriqDbContext db, PredictiveIntelligenceService predictive)
+    {
+        _db = db;
+        _predictive = predictive;
+    }
 
     public AdminShipmentAssignmentsController(QubriqDbContext db)
     {
         _db = db;
     }
+    
 
     private long? AdminId()
     {
@@ -113,6 +123,14 @@ public class AdminShipmentAssignmentsController : ControllerBase
         _db.ShipmentAssignments.Add(assignment);
 
         shipment.Status = "Assigned";
+
+        await _predictive.RecordTrackingEventAsync(
+            shipment,
+            "Assigned",
+            shipment.Origin,
+            $"Assigned to driver {driver.FullName} ({vehicle.RegistrationNumber})",
+            "Dispatcher",
+            AdminId());
 
         _db.AuditLogs.Add(new AuditLog
         {

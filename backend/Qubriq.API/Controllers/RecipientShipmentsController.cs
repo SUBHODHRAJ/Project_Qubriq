@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Qubriq.API.Data;
 using Qubriq.API.Models;
+using Qubriq.API.Services.PredictiveIntelligence;
 
 namespace Qubriq.API.Controllers;
 
@@ -14,6 +15,16 @@ namespace Qubriq.API.Controllers;
 public class RecipientShipmentsController : ControllerBase
 {
     private readonly QubriqDbContext _db;
+    
+    private readonly PredictiveIntelligenceService _predictive;
+
+    public RecipientShipmentsController(
+        QubriqDbContext db,
+        PredictiveIntelligenceService predictive)
+    {
+        _db = db;
+        _predictive = predictive;
+    }
 
     public RecipientShipmentsController(QubriqDbContext db)
     {
@@ -208,6 +219,14 @@ public class RecipientShipmentsController : ControllerBase
 
         var oldStatus = shipment.Status;
         shipment.Status = canonicalStatus;
+
+        await _predictive.RecordTrackingEventAsync(
+            shipment,
+            canonicalStatus,
+            canonicalStatus == "Delivered" ? shipment.Destination : shipment.Origin,
+            $"Driver updated status from {oldStatus} to {canonicalStatus}",
+            "Driver",
+            user.Id);
 
         _db.AuditLogs.Add(new AuditLog
         {
