@@ -4,6 +4,7 @@ import { bookingService } from "../services/bookingService";
 import { dispatcherService } from "../services/dispatcherService";
 import { loadOptimizationService } from "../services/loadOptimizationService";
 import { useAuth } from "../context/AuthContext";
+import { evaluateCorridorMatch } from "../utils/corridorMatcher";
 import "../styles/dashboard.css";
 import "../styles/bookings.css";
 
@@ -257,22 +258,21 @@ function BookingsPage() {
             ? form.customDestination.trim()
             : form.destination.trim();
 
-    const assignmentsByDestination = useMemo(() => {
-        const map = {};
-        activeAssignments.forEach((a) => {
-            const key = (a.destination || "").trim().toLowerCase();
-            if (!key) return;
-            if (!map[key]) map[key] = [];
-            map[key].push(a);
-        });
-        return map;
-    }, [activeAssignments]);
-
     const matchingVehiclesForForm = useMemo(() => {
-        const destKey = resolvedDestination.toLowerCase();
-        if (!destKey) return [];
-        return assignmentsByDestination[destKey] || [];
-    }, [resolvedDestination, assignmentsByDestination]);
+        if (!resolvedDestination) return [];
+        return activeAssignments
+            .map((a) => ({
+                assignment: a,
+                match: evaluateCorridorMatch(
+                    a.origin,
+                    a.destination,
+                    resolvedOrigin,
+                    resolvedDestination
+                )
+            }))
+            .filter((x) => x.match.matched)
+            .sort((x, y) => x.match.detourKm - y.match.detourKm);
+    }, [activeAssignments, resolvedOrigin, resolvedDestination]);
 
     useEffect(() => {
         if (matchingVehiclesForForm.length === 0) {
@@ -280,7 +280,9 @@ function BookingsPage() {
         } else if (
             consolidateTarget &&
             !matchingVehiclesForForm.some(
-                (a) => `${a.shipmentId}:${a.vehicleId}` === consolidateTarget
+                (x) =>
+                    `${x.assignment.shipmentId}:${x.assignment.vehicleId}` ===
+                    consolidateTarget
             )
         ) {
             setConsolidateTarget("");
@@ -630,23 +632,32 @@ function BookingsPage() {
                             </thead>
                             <tbody>
                                 {bookings.map((booking) => {
-                                    const destKey = (
-                                        booking.deliveryLocation || ""
-                                    )
-                                        .trim()
-                                        .toLowerCase();
-                                    const matchingVehicle =
+                                    const matchingAssignment =
                                         canSelectCustomer &&
                                         booking.status !== "Assigned" &&
                                         booking.status !== "Delivered" &&
                                         booking.status !== "Cancelled" &&
                                         booking.status !== "Rejected"
-                                            ? (
-                                                  assignmentsByDestination[
-                                                      destKey
-                                                  ] || []
-                                              )[0] || null
+                                            ? activeAssignments
+                                                  .map((a) => ({
+                                                      assignment: a,
+                                                      match: evaluateCorridorMatch(
+                                                          a.origin,
+                                                          a.destination,
+                                                          booking.pickupLocation,
+                                                          booking.deliveryLocation
+                                                      )
+                                                  }))
+                                                  .filter((x) => x.match.matched)
+                                                  .sort(
+                                                      (x, y) =>
+                                                          x.match.detourKm -
+                                                          y.match.detourKm
+                                                  )[0] || null
                                             : null;
+
+                                    const matchingVehicle =
+                                        matchingAssignment?.assignment || null;
 
                                     return (
                                         <tr key={booking.id}>
@@ -716,7 +727,7 @@ function BookingsPage() {
                                                         <button
                                                             type="button"
                                                             className="bk-action-btn consolidate"
-                                                            title={`Same destination (${booking.deliveryLocation}) as assigned vehicle ${matchingVehicle.registrationNumber}`}
+                                                            title={`${matchingAssignment.match.matchType}: ${booking.pickupLocation} → ${booking.deliveryLocation} fits along ${matchingVehicle.registrationNumber} (${matchingVehicle.origin} → ${matchingVehicle.destination})`}
                                                             onClick={() =>
                                                                 sendToVehicleLoadPlan(
                                                                     matchingVehicle,
@@ -968,17 +979,17 @@ function BookingsPage() {
                                         matchingVehiclesForForm.length > 0 && (
                                             <div className="bk-vehicle-match-box">
                                                 <strong>
-                                                    Shared-Route Vehicle
+                                                    Corridor-Matched Vehicle
                                                     Available for{" "}
                                                     {resolvedDestination}
                                                 </strong>
                                                 <span>
                                                     An active vehicle is already
-                                                    assigned to deliver at{" "}
-                                                    {resolvedDestination}.
-                                                    Select it below to add this
-                                                    cargo to its 3D load plan
-                                                    right after saving:
+                                                    operating along a corridor
+                                                    serving {resolvedDestination}
+                                                    . Select it below to add
+                                                    this cargo to its 3D load
+                                                    plan right after saving:
                                                 </span>
                                                 <select
                                                     value={consolidateTarget}
@@ -994,7 +1005,10 @@ function BookingsPage() {
                                                         booking)
                                                     </option>
                                                     {matchingVehiclesForForm.map(
-                                                        (a) => (
+                                                        ({
+                                                            assignment: a,
+                                                            match
+                                                        }) => (
                                                             <option
                                                                 key={`${a.shipmentId}:${a.vehicleId}`}
                                                                 value={`${a.shipmentId}:${a.vehicleId}`}
@@ -1003,12 +1017,11 @@ function BookingsPage() {
                                                                 {
                                                                     a.registrationNumber
                                                                 }{" "}
-                                                                (
-                                                                {a.vehicleType ||
-                                                                    "Vehicle"}{" "}
+                                                                ({a.origin} →{" "}
+                                                                {a.destination}{" "}
                                                                 ·{" "}
                                                                 {
-                                                                    a.trackingNumber
+                                                                    match.matchType
                                                                 }{" "}
                                                                 · Max{" "}
                                                                 {a.capacityKg}{" "}

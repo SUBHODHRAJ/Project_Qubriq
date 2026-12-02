@@ -1,6 +1,8 @@
 ﻿import { Routes, Route, Navigate } from "react-router-dom";
 import PredictiveIntelligencePage from "../pages/PredictiveIntelligencePage";
 
+import RoutesPage from "../pages/RoutesPage";
+
 import { useAuth } from "../context/AuthContext";
 import { getRoleHome } from "./roleHome";
 import ProtectedRoute from "./ProtectedRoute";
@@ -31,7 +33,7 @@ const modules = [
     { path: "fleet", title: "Fleet & Capacity Planning", description: "Manage vehicles, driver assignments and shipment allocation.", component: FleetPage },
 
     { path: "compliance", title: "Compliance & E-Way Bill Management", description: "Manage shipment documents, E-Way Bill validity and compliance checks." },
-    { path: "routes", title: "Route & Transportation Planning", description: "Plan trips, compare routes and check delivery feasibility and E-Way Bill validity." },
+    { path: "routes", title: "Route & Transportation Planning", description: "Plan trips, compare routes and check delivery feasibility and E-Way Bill validity.", component: RoutesPage },
     { path: "tracking", title: "Live Tracking", description: "Track active vehicles and shipments in real time." },
     { path: "predictions", title: "Predictive Intelligence", description: "AI-powered delay, breakdown, exception and demand predictions.", component: PredictiveIntelligencePage },
     { path: "network", title: "Network Disruption Intelligence", description: "Visualize logistics dependencies and plan disruption recovery actions." },
