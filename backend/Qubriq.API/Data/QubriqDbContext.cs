@@ -1,4 +1,5 @@
-﻿using Microsoft.EntityFrameworkCore;
+﻿using Qubriq.Models.Compliance;
+using Microsoft.EntityFrameworkCore;
 using Qubriq.API.Models;
 
 namespace Qubriq.API.Data;
@@ -784,6 +785,16 @@ public class QubriqDbContext : DbContext
         });
     }
     
+
+    // Compliance & E-Way Bill Management
+    public DbSet<EWayBill> EWayBills => Set<EWayBill>();
+    public DbSet<ComplianceDocument> ComplianceDocuments => Set<ComplianceDocument>();
+    public DbSet<ComplianceRule> ComplianceRules => Set<ComplianceRule>();
+    public DbSet<ComplianceEvaluation> ComplianceEvaluations => Set<ComplianceEvaluation>();
+    public DbSet<ComplianceViolation> ComplianceViolations => Set<ComplianceViolation>();
+    public DbSet<ComplianceAlert> ComplianceAlerts => Set<ComplianceAlert>();
+    public DbSet<ComplianceAuditLog> ComplianceAuditLogs => Set<ComplianceAuditLog>();
 }
+
 
 

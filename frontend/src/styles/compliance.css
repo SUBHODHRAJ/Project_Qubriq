@@ -1,0 +1,17 @@
+﻿.compliance-container { padding: 1.5rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.compliance-header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem; }
+.compliance-tabs { display: flex; gap: 0.5rem; border-bottom: 1px solid rgba(255,255,255,0.1); padding-bottom: 0.5rem; }
+.compliance-tab { padding: 0.5rem 1rem; border-radius: 6px; border: 1px solid transparent; background: transparent; color: inherit; cursor: pointer; font-weight: 500; }
+.compliance-tab.active { background: rgba(59, 130, 246, 0.15); border-color: rgba(59, 130, 246, 0.4); color: #60a5fa; }
+.kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 1rem; }
+.kpi-card { padding: 1rem 1.25rem; border-radius: 10px; border: 1px solid rgba(255,255,255,0.08); background: rgba(255,255,255,0.02); }
+.kpi-label { font-size: 0.8rem; opacity: 0.75; margin-bottom: 0.35rem; }
+.kpi-value { font-size: 1.65rem; font-weight: 700; }
+.status-pill { padding: 0.2rem 0.6rem; border-radius: 999px; font-size: 0.75rem; font-weight: 600; display: inline-block; }
+.status-Compliant, .status-Active { background: rgba(16,185,129,0.15); color: #34d399; }
+.status-NonCompliant, .status-Expired, .status-Rejected { background: rgba(239,68,68,0.15); color: #f87171; }
+.status-PendingVerification, .status-ExpiringSoon, .status-RequiresAttention { background: rgba(245,158,11,0.15); color: #fbbf24; }
+.status-Exempted { background: rgba(99,102,241,0.15); color: #818cf8; }
+.compliance-table-wrap { overflow-x: auto; border: 1px solid rgba(255,255,255,0.08); border-radius: 10px; }
+.compliance-table { width: 100%; border-collapse: collapse; text-align: left; font-size: 0.875rem; }
+.compliance-table th, .compliance-table td { padding: 0.75rem 1rem; border-bottom: 1px solid rgba(255,255,255,0.06); }

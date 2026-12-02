@@ -1,4 +1,5 @@
-﻿using Microsoft.AspNetCore.Authentication.JwtBearer;
+﻿using Qubriq.Services.Compliance;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Qubriq.API.Data;
@@ -172,6 +173,15 @@ builder.Services.AddCors(options =>
 // BUILD APPLICATION
 // ==========================================
 
+
+// Compliance & E-Way Bill Services
+builder.Services.Configure<EWayBillProviderOptions>(builder.Configuration.GetSection("EWayBillProvider"));
+builder.Services.AddScoped<IEWayBillProviderService, NicEWayBillProviderService>();
+builder.Services.AddScoped<IComplianceAuditService, ComplianceAuditService>();
+builder.Services.AddScoped<IEWayBillService, EWayBillService>();
+builder.Services.AddScoped<IComplianceEvaluationService, ComplianceEvaluationService>();
+builder.Services.AddScoped<IComplianceDocumentService, ComplianceDocumentService>();
+builder.Services.AddHostedService<ComplianceMonitoringWorker>();
 var app = builder.Build();
 
 if (app.Environment.IsDevelopment())
@@ -243,5 +253,6 @@ app.MapGet("/", () => Results.Ok(new
 }));
 
 app.Run();
+
 
 

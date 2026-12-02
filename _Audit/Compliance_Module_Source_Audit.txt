@@ -1,0 +1,1865 @@
+﻿QUBRIQ - COMPLIANCE MODULE SOURCE AUDIT
+Generated: 11/26/2026 10:48:13
+Project: D:\Project_Qubriq
+Files included: 8
+==========================================================================================
+
+==========================================================================================
+FILE: backend\Qubriq.API\Data\QubriqDbContext.cs
+==========================================================================================
+using Microsoft.EntityFrameworkCore;
+using Qubriq.API.Models;
+
+namespace Qubriq.API.Data;
+
+public class QubriqDbContext : DbContext
+{
+    public QubriqDbContext(DbContextOptions<QubriqDbContext> options)
+        : base(options)
+    {
+    }
+
+    public DbSet<User> Users => Set<User>();
+    public DbSet<Role> Roles => Set<Role>();
+    public DbSet<UserRole> UserRoles => Set<UserRole>();
+    public DbSet<Permission> Permissions => Set<Permission>();
+    public DbSet<RolePermission> RolePermissions => Set<RolePermission>();
+    public DbSet<ExternalLogin> ExternalLogins => Set<ExternalLogin>();
+    public DbSet<Customer> Customers => Set<Customer>();
+    public DbSet<Shipment> Shipments => Set<Shipment>();
+    public DbSet<Vehicle> Vehicles => Set<Vehicle>();
+    public DbSet<Driver> Drivers => Set<Driver>();
+    public DbSet<ShipmentAssignment> ShipmentAssignments => Set<ShipmentAssignment>();
+    public DbSet<ShipmentRecipient> ShipmentRecipients => Set<ShipmentRecipient>();
+    public DbSet<DeliveryProof> DeliveryProofs => Set<DeliveryProof>();
+    public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
+
+    public DbSet<ShipmentPackage> ShipmentPackages => Set<ShipmentPackage>();
+    public DbSet<OptimizationRun> OptimizationRuns => Set<OptimizationRun>();
+    public DbSet<PackagePlacement> PackagePlacements => Set<PackagePlacement>();
+    public DbSet<LoadingPlanApproval> LoadingPlanApprovals => Set<LoadingPlanApproval>();
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        base.OnModelCreating(modelBuilder);
+
+        // ==========================================
+        // USERS
+        // ==========================================
+
+        modelBuilder.Entity<User>(entity =>
+        {
+            entity.ToTable("Users");
+            entity.HasKey(x => x.Id);
+
+            entity.Property(x => x.FullName)
+                .HasMaxLength(150)
+                .IsRequired();
+
+            entity.Property(x => x.Email)
+                .HasMaxLength(254)
+                .IsRequired();
+
+            entity.Property(x => x.PasswordHash)
+                .HasMaxLength(500)
+                .IsRequired(false);
+
+            entity.Property(x => x.RecipientType)
+                .HasMaxLength(30);
+
+            entity.HasIndex(x => x.Email).IsUnique();
+
+            entity.HasOne(x => x.Customer)
+                .WithOne(x => x.User)
+                .HasForeignKey<Customer>(x => x.UserId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(x => x.Driver)
+                .WithOne(x => x.User)
+                .HasForeignKey<Driver>(x => x.UserId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        // ==========================================
+        // ROLES
+        // ==========================================
+
+        modelBuilder.Entity<Role>(entity =>
+        {
+            entity.ToTable("Roles");
+            entity.HasKey(x => x.Id);
+
+            entity.Property(x => x.Name)
+                .HasMaxLength(60)
+                .IsRequired();
+
+            entity.Property(x => x.Description)
+                .HasMaxLength(250);
+
+            entity.HasIndex(x => x.Name).IsUnique();
+        });
+
+        // ==========================================
+        // USER ROLES
+        // ==========================================
+
+        modelBuilder.Entity<UserRole>(entity =>
+        {
+            entity.ToTable("UserRoles");
+            entity.HasKey(x => new { x.UserId, x.RoleId });
+
+            entity.HasOne(x => x.User)
+                .WithMany(x => x.UserRoles)
+                .HasForeignKey(x => x.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne(x => x.Role)
+                .WithMany(x => x.UserRoles)
+                .HasForeignKey(x => x.RoleId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        // ==========================================
+        // PERMISSIONS
+        // ==========================================
+
+        modelBuilder.Entity<Permission>(entity =>
+        {
+            entity.ToTable("Permissions");
+            entity.HasKey(x => x.Id);
+
+            entity.Property(x => x.Code)
+                .HasMaxLength(120)
+                .IsRequired();
+
+            entity.Property(x => x.Module)
+                .HasMaxLength(80)
+                .IsRequired();
+
+            entity.Property(x => x.Action)
+                .HasMaxLength(80)
+                .IsRequired();
+
+            entity.Property(x => x.Description)
+                .HasMaxLength(300);
+
+            entity.HasIndex(x => x.Code).IsUnique();
+        });
+
+        // ==========================================
+        // ROLE PERMISSIONS
+        // ==========================================
+
+        modelBuilder.Entity<RolePermission>(entity =>
+        {
+            entity.ToTable("RolePermissions");
+            entity.HasKey(x => new { x.RoleId, x.PermissionId });
+
+            entity.HasOne(x => x.Role)
+                .WithMany(x => x.RolePermissions)
+                .HasForeignKey(x => x.RoleId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne(x => x.Permission)
+                .WithMany(x => x.RolePermissions)
+                .HasForeignKey(x => x.PermissionId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        // ==========================================
+        // EXTERNAL LOGINS
+        // ==========================================
+
+        modelBuilder.Entity<ExternalLogin>(entity =>
+        {
+            entity.ToTable("ExternalLogins");
+            entity.HasKey(x => x.Id);
+
+            entity.Property(x => x.Provider)
+                .HasMaxLength(50)
+                .IsRequired();
+
+            entity.Property(x => x.ProviderSubject)
+                .HasMaxLength(255)
+                .IsRequired();
+
+            entity.HasIndex(x => new
+            {
+                x.Provider,
+                x.ProviderSubject
+            }).IsUnique();
+
+            entity.HasIndex(x => x.UserId);
+
+            entity.HasOne(x => x.User)
+                .WithMany(x => x.ExternalLogins)
+                .HasForeignKey(x => x.UserId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        // ==========================================
+        // CUSTOMERS
+        // ==========================================
+
+        modelBuilder.Entity<Customer>(entity =>
+        {
+            entity.ToTable("Customers");
+            entity.HasKey(x => x.Id);
+
+            entity.Property(x => x.CompanyName)
+                .HasMaxLength(200)
+                .IsRequired();
+
+            entity.Property(x => x.ContactName).HasMaxLength(150);
+            entity.Property(x => x.Email).HasMaxLength(254);
+            entity.Property(x => x.Phone).HasMaxLength(30);
+            entity.Property(x => x.Address).HasMaxLength(500);
+
+            entity.HasIndex(x => x.UserId).IsUnique();
+        });
+
+        // ==========================================
+        // SHIPMENTS
+        // ==========================================
+
+        modelBuilder.Entity<Shipment>(entity =>
+        {
+            entity.ToTable("Shipments");
+            entity.HasKey(x => x.Id);
+
+            entity.Property(x => x.TrackingNumber)
+                .HasMaxLength(60)
+                .IsRequired();
+
+            entity.Property(x => x.Origin)
+                .HasMaxLength(250)
+                .IsRequired();
+
+            entity.Property(x => x.Destination)
+                .HasMaxLength(250)
+                .IsRequired();
+
+            entity.Property(x => x.Status)
+                .HasMaxLength(40)
+                .IsRequired();
+
+            // Existing booking details
+            entity.Property(x => x.CargoName)
+                .HasMaxLength(200)
+                .IsRequired(false);
+
+            entity.Property(x => x.CargoCategory).HasMaxLength(100);
+            entity.Property(x => x.PackageCount).IsRequired(false);
+
+            entity.Property(x => x.TotalWeightKg)
+                .HasPrecision(12, 2)
+                .IsRequired(false);
+
+            entity.Property(x => x.LengthCm).HasPrecision(12, 2);
+            entity.Property(x => x.WidthCm).HasPrecision(12, 2);
+            entity.Property(x => x.HeightCm).HasPrecision(12, 2);
+
+            entity.Property(x => x.IsFragile).IsRequired(false);
+
+            entity.Property(x => x.SpecialHandlingRequirements)
+                .HasMaxLength(500);
+
+            entity.Property(x => x.Priority)
+                .HasMaxLength(20)
+                .IsRequired(false);
+
+            entity.Property(x => x.PickupDateUtc).IsRequired(false);
+            entity.Property(x => x.DeliveryTimeWindow).HasMaxLength(100);
+            entity.Property(x => x.AdditionalInstructions).HasMaxLength(1000);
+
+            entity.HasIndex(x => x.TrackingNumber).IsUnique();
+
+            entity.HasOne(x => x.Customer)
+                .WithMany(x => x.Shipments)
+                .HasForeignKey(x => x.CustomerId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        // ==========================================
+        // VEHICLES
+        // ==========================================
+
+        modelBuilder.Entity<Vehicle>(entity =>
+        {
+            entity.ToTable("Vehicles");
+            entity.HasKey(x => x.Id);
+
+            entity.Property(x => x.RegistrationNumber)
+                .HasMaxLength(30)
+                .IsRequired();
+
+            entity.Property(x => x.VehicleType)
+                .HasMaxLength(80)
+                .IsRequired();
+
+            entity.Property(x => x.CapacityKg)
+                .HasColumnType("decimal(12,2)");
+
+            entity.Property(x => x.CargoLengthCm)
+                .HasPrecision(12, 2)
+                .IsRequired(false);
+
+            entity.Property(x => x.CargoWidthCm)
+                .HasPrecision(12, 2)
+                .IsRequired(false);
+
+            entity.Property(x => x.CargoHeightCm)
+                .HasPrecision(12, 2)
+                .IsRequired(false);
+
+            entity.Property(x => x.Status)
+                .HasMaxLength(40)
+                .IsRequired();
+
+            entity.HasIndex(x => x.RegistrationNumber).IsUnique();
+        });
+
+        // ==========================================
+        // SHIPMENT PACKAGES
+        // ==========================================
+
+        modelBuilder.Entity<ShipmentPackage>(entity =>
+        {
+            entity.ToTable("ShipmentPackages");
+            entity.HasKey(x => x.Id);
+
+            entity.Property(x => x.Description)
+                .HasMaxLength(250)
+                .IsRequired();
+
+            entity.Property(x => x.PackageCode).HasMaxLength(80);
+            entity.Property(x => x.Category).HasMaxLength(100);
+            entity.Property(x => x.Quantity).IsRequired();
+
+            entity.Property(x => x.LengthCm).HasPrecision(12, 2);
+            entity.Property(x => x.WidthCm).HasPrecision(12, 2);
+            entity.Property(x => x.HeightCm).HasPrecision(12, 2);
+            entity.Property(x => x.WeightKg).HasPrecision(12, 2);
+
+            entity.Property(x => x.SpecialHandlingRequirements)
+                .HasMaxLength(500);
+
+            entity.HasOne(x => x.Shipment)
+                .WithMany(x => x.Packages)
+                .HasForeignKey(x => x.ShipmentId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasIndex(x => x.ShipmentId);
+        });
+
+        // ==========================================
+        // OPTIMIZATION RUNS
+        // ==========================================
+
+        modelBuilder.Entity<OptimizationRun>(entity =>
+        {
+            entity.ToTable("OptimizationRuns");
+            entity.HasKey(x => x.Id);
+
+            entity.Property(x => x.Algorithm)
+                .HasMaxLength(100)
+                .IsRequired();
+
+            entity.Property(x => x.Status)
+                .HasMaxLength(40)
+                .IsRequired();
+
+            entity.Property(x => x.VehicleLengthCm).HasPrecision(12, 2);
+            entity.Property(x => x.VehicleWidthCm).HasPrecision(12, 2);
+            entity.Property(x => x.VehicleHeightCm).HasPrecision(12, 2);
+            entity.Property(x => x.VehicleCapacityKg).HasPrecision(12, 2);
+
+            entity.Property(x => x.TotalWeightKg).HasPrecision(12, 2);
+            entity.Property(x => x.UsedWeightKg).HasPrecision(12, 2);
+            entity.Property(x => x.WeightUtilizationPercent).HasPrecision(8, 2);
+            entity.Property(x => x.VolumeUtilizationPercent).HasPrecision(8, 2);
+
+            entity.Property(x => x.Warnings)
+                .HasColumnType("longtext");
+
+            entity.HasOne(x => x.Shipment)
+                .WithMany(x => x.OptimizationRuns)
+                .HasForeignKey(x => x.ShipmentId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(x => x.Vehicle)
+                .WithMany(x => x.OptimizationRuns)
+                .HasForeignKey(x => x.VehicleId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(x => x.CreatedByUser)
+                .WithMany()
+                .HasForeignKey(x => x.CreatedByUserId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasIndex(x => x.ShipmentId);
+            entity.HasIndex(x => x.VehicleId);
+            entity.HasIndex(x => x.CreatedByUserId);
+            entity.HasIndex(x => x.CreatedAtUtc);
+        });
+
+        // ==========================================
+        // PACKAGE PLACEMENTS
+        // ==========================================
+
+        modelBuilder.Entity<PackagePlacement>(entity =>
+        {
+            entity.ToTable("PackagePlacements");
+            entity.HasKey(x => x.Id);
+
+            entity.Property(x => x.PackageDescription)
+                .HasMaxLength(250)
+                .IsRequired();
+
+            entity.Property(x => x.LengthCm).HasPrecision(12, 2);
+            entity.Property(x => x.WidthCm).HasPrecision(12, 2);
+            entity.Property(x => x.HeightCm).HasPrecision(12, 2);
+            entity.Property(x => x.WeightKg).HasPrecision(12, 2);
+
+            entity.Property(x => x.PlacementStatus)
+                .HasMaxLength(20)
+                .IsRequired();
+
+            entity.Property(x => x.X).HasPrecision(12, 2);
+            entity.Property(x => x.Y).HasPrecision(12, 2);
+            entity.Property(x => x.Z).HasPrecision(12, 2);
+
+            entity.Property(x => x.Orientation).HasMaxLength(60);
+            entity.Property(x => x.UnplacedReason).HasMaxLength(500);
+
+            entity.HasOne(x => x.OptimizationRun)
+                .WithMany(x => x.Placements)
+                .HasForeignKey(x => x.OptimizationRunId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(x => x.ShipmentPackage)
+                .WithMany(x => x.Placements)
+                .HasForeignKey(x => x.ShipmentPackageId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasIndex(x => x.OptimizationRunId);
+            entity.HasIndex(x => x.ShipmentPackageId);
+
+            entity.HasIndex(x => new
+            {
+                x.OptimizationRunId,
+                x.ShipmentPackageId,
+                x.UnitNumber
+            }).IsUnique();
+        });
+
+        // ==========================================
+        // LOADING PLAN APPROVALS
+        // ==========================================
+
+        modelBuilder.Entity<LoadingPlanApproval>(entity =>
+        {
+            entity.ToTable("LoadingPlanApprovals");
+            entity.HasKey(x => x.Id);
+
+            entity.Property(x => x.Decision)
+                .HasMaxLength(20)
+                .IsRequired();
+
+            entity.Property(x => x.Comments).HasMaxLength(1000);
+
+            entity.HasOne(x => x.OptimizationRun)
+                .WithMany(x => x.Approvals)
+                .HasForeignKey(x => x.OptimizationRunId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(x => x.ReviewedByUser)
+                .WithMany()
+                .HasForeignKey(x => x.ReviewedByUserId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasIndex(x => x.OptimizationRunId);
+            entity.HasIndex(x => x.ReviewedByUserId);
+            entity.HasIndex(x => x.ReviewedAtUtc);
+        });
+        // ==========================================
+        // DRIVERS
+        // ==========================================
+
+        modelBuilder.Entity<Driver>(entity =>
+        {
+            entity.ToTable("Drivers");
+            entity.HasKey(x => x.Id);
+
+            entity.Property(x => x.FullName)
+                .HasMaxLength(150)
+                .IsRequired();
+
+            entity.Property(x => x.Phone).HasMaxLength(30);
+
+            entity.Property(x => x.LicenseNumber)
+                .HasMaxLength(60)
+                .IsRequired();
+
+            entity.Property(x => x.Status)
+                .HasMaxLength(40)
+                .IsRequired();
+
+            entity.HasIndex(x => x.LicenseNumber).IsUnique();
+            entity.HasIndex(x => x.UserId).IsUnique();
+        });
+
+        // ==========================================
+        // SHIPMENT ASSIGNMENTS
+        // ==========================================
+
+        modelBuilder.Entity<ShipmentAssignment>(entity =>
+        {
+            entity.ToTable("ShipmentAssignments");
+            entity.HasKey(x => x.Id);
+
+            entity.Property(x => x.Status)
+                .HasMaxLength(40)
+                .IsRequired();
+
+            entity.HasOne(x => x.Shipment)
+                .WithMany(x => x.Assignments)
+                .HasForeignKey(x => x.ShipmentId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(x => x.Vehicle)
+                .WithMany(x => x.Assignments)
+                .HasForeignKey(x => x.VehicleId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(x => x.Driver)
+                .WithMany(x => x.Assignments)
+                .HasForeignKey(x => x.DriverId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasIndex(x => x.ShipmentId);
+            entity.HasIndex(x => x.VehicleId);
+            entity.HasIndex(x => x.DriverId);
+        });
+
+        // ==========================================
+        // SHIPMENT RECIPIENTS
+        // ==========================================
+
+        modelBuilder.Entity<ShipmentRecipient>(entity =>
+        {
+            entity.ToTable("ShipmentRecipients");
+            entity.HasKey(x => x.Id);
+
+            entity.HasOne(x => x.Shipment)
+                .WithMany()
+                .HasForeignKey(x => x.ShipmentId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(x => x.User)
+                .WithMany(x => x.ShipmentRecipients)
+                .HasForeignKey(x => x.UserId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasIndex(x => new
+            {
+                x.ShipmentId,
+                x.UserId
+            }).IsUnique();
+        });
+
+        // ==========================================
+        // DELIVERY PROOFS
+        // ==========================================
+
+        modelBuilder.Entity<DeliveryProof>(entity =>
+        {
+            entity.ToTable("DeliveryProofs");
+            entity.HasKey(x => x.Id);
+
+            entity.Property(x => x.ProofType)
+                .HasMaxLength(50)
+                .IsRequired();
+
+            entity.Property(x => x.FileReference)
+                .HasMaxLength(500);
+
+            entity.Property(x => x.Remarks)
+                .HasMaxLength(1000);
+
+            entity.HasOne(x => x.Shipment)
+                .WithMany()
+                .HasForeignKey(x => x.ShipmentId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(x => x.SubmittedByUser)
+                .WithMany(x => x.DeliveryProofs)
+                .HasForeignKey(x => x.SubmittedByUserId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasIndex(x => x.ShipmentId);
+            entity.HasIndex(x => x.SubmittedByUserId);
+        });
+
+        // ==========================================
+        // AUDIT LOGS
+        // ==========================================
+
+        modelBuilder.Entity<AuditLog>(entity =>
+        {
+            entity.ToTable("AuditLogs");
+            entity.HasKey(x => x.Id);
+
+            entity.Property(x => x.Action)
+                .HasMaxLength(120)
+                .IsRequired();
+
+            entity.Property(x => x.EntityType)
+                .HasMaxLength(100)
+                .IsRequired();
+
+            entity.Property(x => x.EntityId)
+                .HasMaxLength(100);
+
+            entity.Property(x => x.Details)
+                .HasColumnType("longtext");
+
+            entity.HasOne(x => x.User)
+                .WithMany(x => x.AuditLogs)
+                .HasForeignKey(x => x.UserId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            entity.HasIndex(x => x.UserId);
+            entity.HasIndex(x => x.CreatedAtUtc);
+            entity.HasIndex(x => new
+            {
+                x.EntityType,
+                x.EntityId
+            });
+        });
+    }
+}
+
+
+
+==========================================================================================
+FILE: backend\Qubriq.API\Migrations\Seed_Rbac_Roles_Permissions.sql
+==========================================================================================
+START TRANSACTION;
+
+-- ==========================================
+-- 1. FOUR PRIMARY ROLES
+-- ==========================================
+
+INSERT INTO Roles (Name, Description)
+VALUES
+('Admin', 'Full platform administration and system control'),
+('OperationsDispatcher', 'Logistics operations and dispatch management'),
+('BookingCustomer', 'Customer booking and own shipment access'),
+('ShipmentRecipient', 'Restricted shipment recipient access')
+ON DUPLICATE KEY UPDATE
+Description = VALUES(Description);
+
+-- ==========================================
+-- 2. PERMISSION CATALOGUE
+-- ==========================================
+
+INSERT INTO Permissions (Code, Module, Action, Description)
+VALUES
+('dashboard.view', 'Dashboard', 'View', 'View permitted dashboard information'),
+
+('users.read', 'Users', 'Read', 'View user accounts'),
+('users.create', 'Users', 'Create', 'Create user accounts'),
+('users.update', 'Users', 'Update', 'Update user accounts'),
+('users.deactivate', 'Users', 'Deactivate', 'Deactivate user accounts'),
+('users.assign_role', 'Users', 'AssignRole', 'Assign roles to users'),
+
+('roles.manage', 'AccessControl', 'ManageRoles', 'Manage platform roles'),
+('permissions.manage', 'AccessControl', 'ManagePermissions', 'Manage permission definitions'),
+
+('settings.manage', 'Settings', 'Manage', 'Manage system settings'),
+('finance.read', 'Finance', 'Read', 'View financial information'),
+('finance.manage', 'Finance', 'Manage', 'Manage financial operations'),
+('audit.read', 'Audit', 'Read', 'View audit logs'),
+
+('bookings.create', 'Bookings', 'Create', 'Create bookings'),
+('bookings.read_all', 'Bookings', 'ReadAll', 'View all bookings'),
+('bookings.read_own', 'Bookings', 'ReadOwn', 'View own bookings'),
+('bookings.update', 'Bookings', 'Update', 'Update bookings'),
+('bookings.cancel', 'Bookings', 'Cancel', 'Cancel bookings'),
+
+('shipments.create', 'Shipments', 'Create', 'Create shipments'),
+('shipments.read_all', 'Shipments', 'ReadAll', 'View all shipments'),
+('shipments.read_own', 'Shipments', 'ReadOwn', 'View own shipments'),
+('shipments.update', 'Shipments', 'Update', 'Update shipment information'),
+('shipments.status.update', 'Shipments', 'UpdateStatus', 'Update shipment status'),
+
+('cargo.manage', 'Cargo', 'Manage', 'Manage cargo information and loading'),
+
+('fleet.vehicles.manage', 'Fleet', 'ManageVehicles', 'Manage vehicles'),
+('fleet.drivers.manage', 'Fleet', 'ManageDrivers', 'Manage drivers'),
+('fleet.assignments.manage', 'Fleet', 'ManageAssignments', 'Assign shipments, drivers and vehicles'),
+('fleet.load_optimization.run', 'Fleet', 'RunLoadOptimization', 'Run 3D cargo load optimization'),
+
+('routes.plan', 'Routes', 'Plan', 'Plan shipment routes'),
+
+('compliance.ewaybill.manage', 'Compliance', 'ManageEWayBill', 'Manage E-Way Bill compliance'),
+
+('tracking.view_all', 'Tracking', 'ViewAll', 'View all shipment tracking information'),
+('tracking.view_own', 'Tracking', 'ViewOwn', 'View permitted shipment tracking information'),
+
+('exceptions.read', 'Exceptions', 'Read', 'View shipment exceptions'),
+('exceptions.manage', 'Exceptions', 'Manage', 'Manage shipment exceptions'),
+
+('delivery.assignments.manage', 'Delivery', 'ManageAssignments', 'Manage delivery assignments'),
+('delivery.assigned.read', 'Delivery', 'ReadAssigned', 'View assigned deliveries'),
+('delivery.status.update', 'Delivery', 'UpdateStatus', 'Update assigned delivery status'),
+('delivery.proof.submit', 'Delivery', 'SubmitProof', 'Submit delivery proof'),
+('delivery.incoming.read', 'Delivery', 'ReadIncoming', 'View incoming shipments'),
+('delivery.receipt.confirm', 'Delivery', 'ConfirmReceipt', 'Confirm shipment receipt')
+
+ON DUPLICATE KEY UPDATE
+Module = VALUES(Module),
+Action = VALUES(Action),
+Description = VALUES(Description);
+
+-- ==========================================
+-- 3. ADMIN: ALL PERMISSIONS
+-- ==========================================
+
+INSERT INTO RolePermissions
+(RoleId, PermissionId, IsAllowed, AssignedAtUtc)
+SELECT
+    r.Id,
+    p.Id,
+    TRUE,
+    UTC_TIMESTAMP(6)
+FROM Roles r
+CROSS JOIN Permissions p
+WHERE r.Name = 'Admin'
+ON DUPLICATE KEY UPDATE
+IsAllowed = TRUE;
+
+-- ==========================================
+-- 4. OPERATIONS & DISPATCHER
+-- ==========================================
+
+INSERT INTO RolePermissions
+(RoleId, PermissionId, IsAllowed, AssignedAtUtc)
+SELECT
+    r.Id,
+    p.Id,
+    TRUE,
+    UTC_TIMESTAMP(6)
+FROM Roles r
+JOIN Permissions p
+    ON p.Code IN (
+        'dashboard.view',
+        'bookings.create',
+        'bookings.read_all',
+        'bookings.update',
+        'bookings.cancel',
+        'shipments.create',
+        'shipments.read_all',
+        'shipments.update',
+        'shipments.status.update',
+        'cargo.manage',
+        'fleet.vehicles.manage',
+        'fleet.drivers.manage',
+        'fleet.assignments.manage',
+        'fleet.load_optimization.run',
+        'routes.plan',
+        'compliance.ewaybill.manage',
+        'tracking.view_all',
+        'exceptions.read',
+        'exceptions.manage',
+        'delivery.assignments.manage'
+    )
+WHERE r.Name = 'OperationsDispatcher'
+ON DUPLICATE KEY UPDATE
+IsAllowed = TRUE;
+
+-- ==========================================
+-- 5. BOOKING CUSTOMER
+-- ==========================================
+
+INSERT INTO RolePermissions
+(RoleId, PermissionId, IsAllowed, AssignedAtUtc)
+SELECT
+    r.Id,
+    p.Id,
+    TRUE,
+    UTC_TIMESTAMP(6)
+FROM Roles r
+JOIN Permissions p
+    ON p.Code IN (
+        'dashboard.view',
+        'bookings.create',
+        'bookings.read_own',
+        'shipments.read_own',
+        'tracking.view_own'
+    )
+WHERE r.Name = 'BookingCustomer'
+ON DUPLICATE KEY UPDATE
+IsAllowed = TRUE;
+
+-- ==========================================
+-- 6. SHIPMENT RECIPIENT
+-- ==========================================
+
+INSERT INTO RolePermissions
+(RoleId, PermissionId, IsAllowed, AssignedAtUtc)
+SELECT
+    r.Id,
+    p.Id,
+    TRUE,
+    UTC_TIMESTAMP(6)
+FROM Roles r
+JOIN Permissions p
+    ON p.Code IN (
+        'dashboard.view',
+        'delivery.assigned.read',
+        'delivery.status.update',
+        'delivery.proof.submit',
+        'delivery.incoming.read',
+        'delivery.receipt.confirm',
+        'tracking.view_own'
+    )
+WHERE r.Name = 'ShipmentRecipient'
+ON DUPLICATE KEY UPDATE
+IsAllowed = TRUE;
+
+COMMIT;
+
+
+
+==========================================================================================
+FILE: backend\Qubriq.API\Program.cs
+==========================================================================================
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.IdentityModel.Tokens;
+using Qubriq.API.Data;
+using Microsoft.AspNetCore.Authorization;
+using Qubriq.API.Authorization;
+using Qubriq.API.Services;
+using Qubriq.API.Services.LoadOptimization;
+
+var builder = WebApplication.CreateBuilder(args);
+
+builder.Services.AddControllers();
+builder.Services.AddOpenApi();
+
+// ==========================================
+// MYSQL DATABASE CONFIGURATION
+// ==========================================
+
+var connectionString = builder.Configuration
+    .GetConnectionString("QubriqDatabase");
+
+if (string.IsNullOrWhiteSpace(connectionString))
+{
+    throw new InvalidOperationException(
+        "QubriqDatabase connection string is missing.");
+}
+
+builder.Services.AddDbContext<QubriqDbContext>(options =>
+    options.UseMySQL(connectionString));
+// ==========================================
+// APPLICATION SERVICES
+// ==========================================
+
+builder.Services.AddScoped<AuthService>();
+builder.Services.AddScoped<ILoadOptimizationService, LoadOptimizationService>();
+builder.Services.AddScoped<IAuthorizationHandler, PermissionAuthorizationHandler>();
+
+// ==========================================
+// JWT AUTHENTICATION CONFIGURATION
+// ==========================================
+
+var jwtSigningKey = builder.Configuration["Jwt:SigningKey"];
+var jwtIssuer = builder.Configuration["Jwt:Issuer"];
+var jwtAudience = builder.Configuration["Jwt:Audience"];
+
+if (string.IsNullOrWhiteSpace(jwtSigningKey) ||
+    string.IsNullOrWhiteSpace(jwtIssuer) ||
+    string.IsNullOrWhiteSpace(jwtAudience))
+{
+    throw new InvalidOperationException(
+        "JWT configuration is incomplete. Check .NET User Secrets.");
+}
+
+byte[] signingKeyBytes;
+
+try
+{
+    signingKeyBytes = Convert.FromBase64String(jwtSigningKey);
+}
+catch (FormatException)
+{
+    throw new InvalidOperationException(
+        "JWT signing key must be valid Base64.");
+}
+
+if (signingKeyBytes.Length < 32)
+{
+    throw new InvalidOperationException(
+        "JWT signing key must contain at least 32 bytes.");
+}
+
+var signingKey = new SymmetricSecurityKey(signingKeyBytes);
+
+builder.Services
+    .AddAuthentication(options =>
+    {
+        options.DefaultAuthenticateScheme =
+            JwtBearerDefaults.AuthenticationScheme;
+
+        options.DefaultChallengeScheme =
+            JwtBearerDefaults.AuthenticationScheme;
+    })
+    .AddJwtBearer(options =>
+    {
+        options.RequireHttpsMetadata = !builder.Environment.IsDevelopment();
+        options.SaveToken = false;
+        options.MapInboundClaims = false;
+
+        options.TokenValidationParameters =
+            new TokenValidationParameters
+            {
+                ValidateIssuerSigningKey = true,
+                IssuerSigningKey = signingKey,
+
+                ValidateIssuer = true,
+                ValidIssuer = jwtIssuer,
+
+                ValidateAudience = true,
+                ValidAudience = jwtAudience,
+
+                ValidateLifetime = true,
+                RequireExpirationTime = true,
+
+                ClockSkew = TimeSpan.FromSeconds(30),
+
+                ValidAlgorithms = new[]
+                {
+                    SecurityAlgorithms.HmacSha256
+                }
+            };
+    });
+
+// ==========================================
+// AUTHORIZATION
+// ==========================================
+
+builder.Services.AddAuthorization(options =>
+{
+    options.AddPolicy("BookingsRead", policy =>
+        policy.RequireAuthenticatedUser()
+            .AddRequirements(new PermissionRequirement(
+                "bookings.read_all",
+                "bookings.read_own")));
+
+    options.AddPolicy("BookingsReadAll", policy =>
+        policy.RequireAuthenticatedUser()
+            .AddRequirements(new PermissionRequirement(
+                "bookings.read_all")));
+
+    options.AddPolicy("BookingsCreate", policy =>
+        policy.RequireAuthenticatedUser()
+            .AddRequirements(new PermissionRequirement(
+                "bookings.create")));
+    options.AddPolicy("AdminCustomerProvision", policy =>
+    {
+        policy.RequireAuthenticatedUser();
+        policy.RequireRole("Admin");
+
+        // Both permissions are required.
+        policy.AddRequirements(
+            new PermissionRequirement("users.create"));
+
+        policy.AddRequirements(
+            new PermissionRequirement("users.assign_role"));
+    });
+});
+
+// ==========================================
+// CORS CONFIGURATION
+// ==========================================
+
+builder.Services.AddCors(options =>
+{
+    options.AddPolicy("QubriqFrontend", policy =>
+    {
+        policy
+            .WithOrigins("http://127.0.0.1:5173")
+            .AllowAnyHeader()
+            .AllowAnyMethod();
+    });
+});
+
+// ==========================================
+// BUILD APPLICATION
+// ==========================================
+
+var app = builder.Build();
+
+if (app.Environment.IsDevelopment())
+{
+    app.MapOpenApi();
+}
+
+app.UseCors("QubriqFrontend");
+
+app.UseAuthentication();
+app.UseAuthorization();
+
+app.MapControllers();
+
+// ==========================================
+// DATABASE HEALTH ENDPOINT
+// ==========================================
+
+app.MapGet("/api/database/health",
+    async (QubriqDbContext dbContext) =>
+    {
+        try
+        {
+            await dbContext.Database.OpenConnectionAsync();
+            await dbContext.Database.CloseConnectionAsync();
+
+            return Results.Ok(new
+            {
+                database = "MySQL",
+                status = "Connected",
+                databaseName = "qubriq_dev"
+            });
+        }
+        catch (Exception ex)
+        {
+            app.Logger.LogError(
+                ex,
+                "Database connectivity check failed.");
+
+            return Results.Problem(
+                title: "Database connection failed",
+                detail: app.Environment.IsDevelopment()
+                    ? ex.GetBaseException().Message
+                    : null,
+                statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+    });
+
+// ==========================================
+// ROOT ENDPOINT
+// ==========================================
+
+app.MapGet("/", () => Results.Ok(new
+{
+    application = "Qubriq API",
+    status = "Running",
+    version = "0.1.0",
+    stage = 2
+}));
+
+app.Run();
+
+
+
+==========================================================================================
+FILE: backend\Qubriq.API\Services\AuthService.cs
+==========================================================================================
+using System.IdentityModel.Tokens.Jwt;
+using System.Security.Claims;
+using System.Text;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.IdentityModel.Tokens;
+using Qubriq.API.Data;
+using Qubriq.API.DTOs.Auth;
+using Qubriq.API.Models;
+
+namespace Qubriq.API.Services;
+
+public class AuthService
+{
+    private readonly QubriqDbContext _db;
+    private readonly IConfiguration _configuration;
+    private readonly PasswordHasher<User> _passwordHasher;
+
+    public AuthService(
+        QubriqDbContext db,
+        IConfiguration configuration)
+    {
+        _db = db;
+        _configuration = configuration;
+        _passwordHasher = new PasswordHasher<User>();
+    }
+
+    public async Task<AuthResponse?> LoginAsync(LoginRequest request)
+    {
+        var email = request.Email.Trim();
+
+        var user = await _db.Users
+            .Include(x => x.UserRoles)
+                .ThenInclude(x => x.Role)
+            .FirstOrDefaultAsync(x => x.Email == email);
+
+        if (user == null || !user.IsActive)
+        {
+            return null;
+        }
+
+        if (string.IsNullOrWhiteSpace(user.PasswordHash))
+        {
+            return null;
+        }
+
+        var verificationResult = _passwordHasher.VerifyHashedPassword(
+            user,
+            user.PasswordHash,
+            request.Password);
+
+        if (verificationResult == PasswordVerificationResult.Failed)
+        {
+            return null;
+        }
+
+        var roles = user.UserRoles
+            .Where(x => x.Role != null)
+            .Select(x => x.Role.Name)
+            .Distinct()
+            .OrderBy(x => x)
+            .ToList();
+
+        user.LastLoginAtUtc = DateTime.UtcNow;
+        user.UpdatedAtUtc = DateTime.UtcNow;
+
+        await _db.SaveChangesAsync();
+
+        return CreateTokenResponse(user, roles);
+    }
+
+    private AuthResponse CreateTokenResponse(
+        User user,
+        List<string> roles)
+    {
+        var signingKeyValue = _configuration["Jwt:SigningKey"];
+        var issuer = _configuration["Jwt:Issuer"];
+        var audience = _configuration["Jwt:Audience"];
+
+        if (string.IsNullOrWhiteSpace(signingKeyValue) ||
+            string.IsNullOrWhiteSpace(issuer) ||
+            string.IsNullOrWhiteSpace(audience))
+        {
+            throw new InvalidOperationException(
+                "JWT configuration is incomplete.");
+        }
+
+        var keyBytes = Convert.FromBase64String(signingKeyValue);
+
+        if (keyBytes.Length < 32)
+        {
+            throw new InvalidOperationException(
+                "JWT signing key must contain at least 32 bytes.");
+        }
+
+        var expiryMinutes = 30;
+        var configuredExpiry = _configuration["Jwt:ExpiryMinutes"];
+
+        if (!string.IsNullOrWhiteSpace(configuredExpiry))
+        {
+            if (!int.TryParse(configuredExpiry, out expiryMinutes) ||
+                expiryMinutes < 1 ||
+                expiryMinutes > 1440)
+            {
+                throw new InvalidOperationException(
+                    "Jwt:ExpiryMinutes must be between 1 and 1440.");
+            }
+        }
+
+        var now = DateTime.UtcNow;
+        var expiresAt = now.AddMinutes(expiryMinutes);
+
+        var claims = new List<Claim>
+        {
+            new(JwtRegisteredClaimNames.Sub, user.Id.ToString()),
+            new(ClaimTypes.NameIdentifier, user.Id.ToString()),
+            new(ClaimTypes.Name, user.FullName),
+            new(JwtRegisteredClaimNames.Name, user.FullName),
+            new(ClaimTypes.Email, user.Email),
+            new(JwtRegisteredClaimNames.Email, user.Email),
+            new(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString())
+        };
+
+        foreach (var role in roles)
+        {
+            claims.Add(new Claim(ClaimTypes.Role, role));
+        }
+
+        if (roles.Contains("ShipmentRecipient") &&
+            !string.IsNullOrWhiteSpace(user.RecipientType))
+        {
+            claims.Add(new Claim("recipient_type", user.RecipientType));
+        }
+
+        var credentials = new SigningCredentials(
+            new SymmetricSecurityKey(keyBytes),
+            SecurityAlgorithms.HmacSha256);
+
+        var token = new JwtSecurityToken(
+            issuer: issuer,
+            audience: audience,
+            claims: claims,
+            notBefore: now,
+            expires: expiresAt,
+            signingCredentials: credentials);
+
+        var tokenString = new JwtSecurityTokenHandler()
+            .WriteToken(token);
+
+        return new AuthResponse
+        {
+            AccessToken = tokenString,
+            TokenType = "Bearer",
+            ExpiresAtUtc = expiresAt,
+            User = new AuthenticatedUserDto
+            {
+                Id = user.Id,
+                FullName = user.FullName,
+                Email = user.Email,
+                Roles = roles,
+                RecipientType = roles.Contains("ShipmentRecipient")
+                    ? user.RecipientType
+                    : null
+            }
+        };
+    }
+}
+
+
+==========================================================================================
+FILE: frontend\src\context\AuthContext.jsx
+==========================================================================================
+import {
+    createContext,
+    useCallback,
+    useContext,
+    useMemo,
+    useState
+} from "react";
+
+import { authService } from "../services/authService";
+import { getAccessToken } from "../services/apiClient";
+
+const AuthContext = createContext(null);
+
+function readStoredUser() {
+    try {
+        const token = getAccessToken();
+        const storedUser = sessionStorage.getItem("qubriq_user");
+        const expiry = sessionStorage.getItem("qubriq_expires_at");
+
+        if (!token || !storedUser) {
+            return null;
+        }
+
+        if (expiry && new Date(expiry).getTime() <= Date.now()) {
+            authService.logout();
+            return null;
+        }
+
+        return JSON.parse(storedUser);
+    } catch {
+        authService.logout();
+        return null;
+    }
+}
+
+export function AuthProvider({ children }) {
+    const [user, setUser] = useState(readStoredUser);
+
+    const login = useCallback(async (email, password) => {
+        const result = await authService.login(email, password);
+        setUser(result.user);
+        return result;
+    }, []);
+
+    const logout = useCallback(() => {
+        authService.logout();
+        setUser(null);
+    }, []);
+
+    const roles = useMemo(
+        () => Array.isArray(user?.roles) ? user.roles : [],
+        [user]
+    );
+
+    const hasRole = useCallback(
+        (role) => roles.includes(role),
+        [roles]
+    );
+
+    const value = useMemo(() => ({
+        user,
+        roles,
+        isAuthenticated: Boolean(user && getAccessToken()),
+        login,
+        logout,
+        hasRole
+    }), [user, roles, login, logout, hasRole]);
+
+    return (
+        <AuthContext.Provider value={value}>
+            {children}
+        </AuthContext.Provider>
+    );
+}
+
+export function useAuth() {
+    const context = useContext(AuthContext);
+
+    if (!context) {
+        throw new Error("useAuth must be used inside AuthProvider.");
+    }
+
+    return context;
+}
+
+
+==========================================================================================
+FILE: frontend\src\layouts\DashboardLayout.jsx
+==========================================================================================
+import { NavLink, Outlet, useNavigate } from "react-router-dom";
+import { useAuth } from "../context/AuthContext";
+import "../styles/dashboard.css";
+
+const navigation = [
+    {
+        label: "Overview",
+        path: "/app/overview",
+        icon: "▦"
+    },
+    {
+        label: "Bookings",
+        path: "/app/bookings",
+        icon: "▤"
+    },
+    {
+        label: "Customers",
+        path: "/app/customers",
+        icon: "♙",
+        adminOnly: true
+    },
+    {
+        label: "Fleet & Planning",
+        path: "/app/fleet",
+        icon: "▣"
+    },
+    {
+        label: "Load Optimization",
+        path: "/app/load-optimization",
+        icon: "▧"
+    },
+    {
+        label: "Compliance",
+        path: "/app/compliance",
+        icon: "✓"
+    },
+    {
+        label: "Route & Transportation",
+        path: "/app/routes",
+        icon: "⌖"
+    },
+    {
+        label: "Live Tracking",
+        path: "/app/tracking",
+        icon: "◎"
+    },
+    {
+        label: "Predictive Intelligence",
+        path: "/app/predictions",
+        icon: "⌁"
+    },
+    {
+        label: "Network Intelligence",
+        path: "/app/network",
+        icon: "◇"
+    },
+    {
+        label: "WhatsApp Agent",
+        path: "/app/whatsapp",
+        icon: "◉"
+    },
+    {
+        label: "Finance",
+        path: "/app/finance",
+        icon: "₹",
+        adminOnly: true
+    },
+    {
+        label: "Analytics",
+        path: "/app/analytics",
+        icon: "▥"
+    },
+    {
+        label: "Settings",
+        path: "/app/settings",
+        icon: "⚙",
+        adminOnly: true
+    }
+];
+
+function DashboardLayout() {
+    const { user, roles, hasRole, logout } = useAuth();
+    const navigate = useNavigate();
+
+    const isAdmin = hasRole("Admin");
+
+    const visibleNavigation = navigation.filter(
+        (item) => !item.adminOnly || isAdmin
+    );
+
+    const roleLabel = roles.join(", ") || "User";
+    const displayName = user?.fullName || "User";
+
+    function handleLogout() {
+        logout();
+        navigate("/login", { replace: true });
+    }
+
+    return (
+        <div className="dashboard-shell">
+            <aside className="dashboard-sidebar">
+                <div className="sidebar-brand">
+                    <div className="sidebar-brand-name">Qubriq</div>
+                    <div className="sidebar-brand-caption">
+                        Logistics operating system
+                    </div>
+                </div>
+
+                <nav className="sidebar-navigation" aria-label="Main navigation">
+                    {visibleNavigation.map((item) => (
+                        <NavLink
+                            key={item.path}
+                            to={item.path}
+                            className={({ isActive }) =>
+                                `sidebar-link${isActive ? " active" : ""}`
+                            }
+                        >
+                            <span className="sidebar-icon" aria-hidden="true">
+                                {item.icon}
+                            </span>
+                            <span>{item.label}</span>
+                        </NavLink>
+                    ))}
+                </nav>
+
+                <div className="sidebar-footer">
+                    Qubriq Logistics Platform
+                </div>
+            </aside>
+
+            <div className="dashboard-main">
+                <header className="dashboard-topbar">
+                    <div className="global-search">
+                        <span aria-hidden="true">⌕</span>
+                        <input
+                            type="search"
+                            placeholder="Global search"
+                            aria-label="Global search"
+                        />
+                    </div>
+
+                    <div className="topbar-actions">
+                        <button
+                            type="button"
+                            className="organization-selector"
+                            disabled
+                            title="Organization selection will be connected later"
+                        >
+                            Select organization
+                            <span aria-hidden="true">⌄</span>
+                        </button>
+
+                        <div className="profile-placeholder">
+                            <span className="profile-avatar">
+                                {displayName.charAt(0).toUpperCase()}
+                            </span>
+
+                            <span className="profile-label">
+                                <strong>{displayName}</strong>
+                                <small>{roleLabel}</small>
+                            </span>
+
+                            <button
+                                type="button"
+                                onClick={handleLogout}
+                                aria-label="Sign out"
+                                title="Sign out"
+                            >
+                                Sign out
+                            </button>
+                        </div>
+                    </div>
+                </header>
+
+                <main className="dashboard-content">
+                    <Outlet />
+                </main>
+            </div>
+        </div>
+    );
+}
+
+export default DashboardLayout;
+
+
+
+==========================================================================================
+FILE: frontend\src\pages\LandingPage.jsx
+==========================================================================================
+import { Link } from "react-router-dom";
+import "../styles/landing.css";
+
+const features = [
+    {
+        icon: "01",
+        title: "Smart Shipment Management",
+        description:
+            "Manage bookings, shipments and delivery operations from one centralized platform."
+    },
+    {
+        icon: "02",
+        title: "Fleet & Capacity Planning",
+        description:
+            "Improve vehicle utilization and organize fleet operations with intelligent planning."
+    },
+    {
+        icon: "03",
+        title: "Predictive Intelligence",
+        description:
+            "Identify potential delivery delays and operational risks before they escalate."
+    },
+    {
+        icon: "04",
+        title: "Complete Visibility",
+        description:
+            "Monitor logistics activities and maintain transparency across your operations."
+    }
+];
+
+function LandingPage() {
+    return (
+        <div className="landing-page">
+            <header className="landing-header">
+                <Link to="/" className="landing-brand">
+                    <span className="brand-mark">Q</span>
+                    <span>QUBRIQ</span>
+                </Link>
+
+                <nav className="landing-nav">
+                    <a href="#features">Features</a>
+                    <a href="#about">About</a>
+                    <a href="#contact">Contact</a>
+                </nav>
+
+                <div className="header-actions">
+                    <Link to="/login" className="login-link">
+                        Login
+                    </Link>
+                    <Link to="/signup" className="primary-button">
+                        Get Started
+                    </Link>
+                </div>
+            </header>
+
+            <main>
+                <section className="hero-section">
+                    <div className="hero-content">
+                        <span className="hero-label">
+                            LOGISTICS OPERATING SYSTEM
+                        </span>
+
+                        <h1>
+                            Intelligent Logistics.
+                            <span> Complete Transparency.</span>
+                        </h1>
+
+                        <p>
+                            Simplify logistics operations with one connected
+                            platform for shipment management, fleet planning,
+                            compliance and predictive intelligence.
+                        </p>
+
+                        <div className="hero-actions">
+                            <Link to="/signup" className="primary-button hero-button">
+                                Explore Qubriq <span>→</span>
+                            </Link>
+
+                            <Link to="/login" className="secondary-button">
+                                Sign in to your account
+                            </Link>
+                        </div>
+
+                        <div className="hero-trust">
+                            <span className="trust-dot"></span>
+                            One platform. Connected operations.
+                        </div>
+                    </div>
+
+                    <div className="hero-visual">
+                        <div className="visual-glow"></div>
+
+                        <div className="visual-card">
+                            <div className="visual-card-header">
+                                <div>
+                                    <span className="visual-eyebrow">
+                                        QUBRIQ OVERVIEW
+                                    </span>
+                                    <h3>Operations Center</h3>
+                                </div>
+                                <span className="live-indicator">
+                                    <span></span> LIVE
+                                </span>
+                            </div>
+
+                            <div className="visual-stats">
+                                <div className="visual-stat">
+                                    <span>Shipments</span>
+                                    <strong>1,284</strong>
+                                    <small>Active operations</small>
+                                </div>
+                                <div className="visual-stat">
+                                    <span>Fleet</span>
+                                    <strong>86%</strong>
+                                    <small>Utilization</small>
+                                </div>
+                            </div>
+
+                            <div className="visual-route">
+                                <div className="route-heading">
+                                    <span>Shipment overview</span>
+                                    <span>Route status</span>
+                                </div>
+
+                                <div className="route-line">
+                                    <div className="route-point">
+                                        <span className="route-circle origin"></span>
+                                        <div>
+                                            <strong>Origin</strong>
+                                            <small>Warehouse</small>
+                                        </div>
+                                    </div>
+
+                                    <div className="route-track">
+                                        <span></span>
+                                    </div>
+
+                                    <div className="route-point">
+                                        <span className="route-circle destination"></span>
+                                        <div>
+                                            <strong>Destination</strong>
+                                            <small>Delivery hub</small>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div className="visual-bottom">
+                                <span>Operational visibility</span>
+                                <strong>Connected with Qubriq</strong>
+                            </div>
+                        </div>
+
+                        <div className="floating-tag tag-top">
+                            <span className="tag-icon">✓</span>
+                            <div>
+                                <strong>Smart Planning</strong>
+                                <small>Optimized operations</small>
+                            </div>
+                        </div>
+
+                        <div className="floating-tag tag-bottom">
+                            <span className="tag-icon tag-blue">↗</span>
+                            <div>
+                                <strong>Real-time Visibility</strong>
+                                <small>Connected logistics</small>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+                <section className="features-section" id="features">
+                    <div className="section-heading">
+                        <span className="section-label">WHAT QUBRIQ OFFERS</span>
+                        <h2>Everything your logistics operations need.</h2>
+                        <p>
+                            Bring your logistics workflow together with
+                            connected tools designed for smarter operations.
+                        </p>
+                    </div>
+
+                    <div className="features-grid">
+                        {features.map((feature) => (
+                            <article className="feature-card" key={feature.title}>
+                                <span className="feature-number">
+                                    {feature.icon}
+                                </span>
+                                <h3>{feature.title}</h3>
+                                <p>{feature.description}</p>
+                                <span className="feature-arrow">↗</span>
+                            </article>
+                        ))}
+                    </div>
+                </section>
+
+                <section className="about-section" id="about">
+                    <div>
+                        <span className="section-label">ONE CONNECTED PLATFORM</span>
+                        <h2>From planning to delivery, all in one place.</h2>
+                    </div>
+                    <p>
+                        Qubriq brings logistics workflows together to help
+                        teams coordinate shipments, manage resources and
+                        make informed operational decisions.
+                    </p>
+                </section>
+            </main>
+
+            <footer className="landing-footer" id="contact">
+                <Link to="/" className="landing-brand footer-brand">
+                    <span className="brand-mark">Q</span>
+                    <span>QUBRIQ</span>
+                </Link>
+
+                <p>Intelligent Logistics. Complete Transparency.</p>
+                <span>© {new Date().getFullYear()} Qubriq. All rights reserved.</span>
+            </footer>
+        </div>
+    );
+}
+
+export default LandingPage;
+
+
+==========================================================================================
+FILE: frontend\src\routes\AppRoutes.jsx
+==========================================================================================
+import { Routes, Route, Navigate } from "react-router-dom";
+
+import { useAuth } from "../context/AuthContext";
+import { getRoleHome } from "./roleHome";
+import ProtectedRoute from "./ProtectedRoute";
+
+import LandingPage from "../pages/LandingPage";
+import LoginPage from "../pages/LoginPage";
+import SignupPage from "../pages/SignupPage";
+import NotFoundPage from "../pages/NotFoundPage";
+import UnauthorizedPage from "../pages/UnauthorizedPage";
+import CustomerPortalPage from "../pages/CustomerPortalPage";
+import RecipientPortalPage from "../pages/RecipientPortalPage";
+
+import DashboardLayout from "../layouts/DashboardLayout";
+import CommandCenterPage from "../pages/CommandCenterPage";
+import CustomersPage from "../pages/CustomersPage";
+import BookingsPage from "../pages/BookingsPage";
+import ShipmentsPage from "../pages/ShipmentsPage";
+import ShipmentDetailsPage from "../pages/ShipmentDetailsPage";
+import DeliveryOperationsPage from "../pages/DeliveryOperationsPage";
+import FleetPage from "../pages/FleetPage";
+import LoadOptimizationPage from "../pages/LoadOptimizationPage";
+import ModulePage from "../pages/ModulePage";
+
+const internalRoles = ["Admin", "OperationsDispatcher"];
+
+const modules = [
+    { path: "fleet", title: "Fleet & Capacity Planning", description: "Manage vehicles, driver assignments and shipment allocation.", component: FleetPage },
+
+    { path: "compliance", title: "Compliance & E-Way Bill Management", description: "Manage shipment documents, E-Way Bill validity and compliance checks." },
+    { path: "routes", title: "Route & Transportation Planning", description: "Plan trips, compare routes and check delivery feasibility and E-Way Bill validity." },
+    { path: "tracking", title: "Live Tracking", description: "Track active vehicles and shipments in real time." },
+    { path: "predictions", title: "Predictive Intelligence", description: "AI-powered delay, breakdown, exception and demand predictions." },
+    { path: "network", title: "Network Disruption Intelligence", description: "Visualize logistics dependencies and plan disruption recovery actions." },
+    { path: "whatsapp", title: "Qubriq Connect - WhatsApp Agent", description: "Manage WhatsApp integration and customer conversations." },
+    { path: "analytics", title: "Analytics", description: "Analytics workspace." }
+];
+
+function HomeRedirect() {
+    const { isAuthenticated, roles } = useAuth();
+
+    if (!isAuthenticated) return <LandingPage />;
+
+    return <Navigate to={getRoleHome(roles)} replace />;
+}
+
+function AppRoutes() {
+    return (
+        <Routes>
+            <Route path="/" element={<HomeRedirect />} />
+            <Route path="/login" element={<LoginPage />} />
+            <Route path="/signup" element={<SignupPage />} />
+            <Route path="/unauthorized" element={<UnauthorizedPage />} />
+
+            <Route element={<ProtectedRoute allowedRoles={["BookingCustomer"]} />}>
+                <Route path="/customer" element={<CustomerPortalPage />} />
+                <Route path="/customer/bookings" element={<BookingsPage />} />
+                <Route path="/customer/bookings/new" element={<BookingsPage />} />
+            </Route>
+
+            <Route element={<ProtectedRoute allowedRoles={["ShipmentRecipient"]} />}>
+                <Route path="/recipient" element={<RecipientPortalPage />} />
+            </Route>
+
+            <Route element={<ProtectedRoute allowedRoles={internalRoles} />}>
+                <Route path="/app" element={<DashboardLayout />}>
+                    <Route index element={<Navigate to="overview" replace />} />
+                    <Route path="overview" element={<CommandCenterPage />} />
+                    <Route path="bookings" element={<BookingsPage />} />
+                    <Route path="bookings/new" element={<BookingsPage />} />
+                    <Route path="shipments" element={<ShipmentsPage />} />
+                    <Route path="deliveries" element={<DeliveryOperationsPage />} />
+                    <Route path="load-optimization" element={<LoadOptimizationPage />} />
+                    <Route path="shipments/:id" element={<ShipmentDetailsPage />} />
+
+                    <Route element={<ProtectedRoute allowedRoles={["Admin"]} />}>
+                        <Route path="customers" element={<CustomersPage />} />
+                        <Route path="finance" element={<ModulePage title="Finance" description="Finance workspace." />} />
+                        <Route path="settings" element={<ModulePage title="Settings" description="Platform settings." />} />
+                    </Route>
+
+                    {modules.map(module => {
+                        const PageComponent = module.component;
+
+                        return (
+                            <Route
+                                key={module.path}
+                                path={module.path}
+                                element={
+                                    PageComponent
+                                        ? <PageComponent />
+                                        : <ModulePage
+                                            title={module.title}
+                                            description={module.description}
+                                        />
+                                }
+                            />
+                        );
+                    })}
+                </Route>
+            </Route>
+
+            <Route path="/404" element={<NotFoundPage />} />
+            <Route path="*" element={<Navigate to="/404" replace />} />
+        </Routes>
+    );
+}
+
+export default AppRoutes;
+
+
+
+
+
+
+

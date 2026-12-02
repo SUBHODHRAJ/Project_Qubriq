@@ -1,0 +1,170 @@
+﻿QUBRIQ PROJECT STRUCTURE
+|-- _Audit
+|   |-- DummyAccountSeeder
+|   |   |-- DummyAccountSeeder.csproj
+|   |   |-- Program.cs
+|   |-- Batch1_ApiClient_Inspection.txt
+|   |-- Batch1_Backend_Inspection.txt
+|   |-- Batch1_Frontend_Inspection.txt
+|   |-- PreAudit_Inventory.txt
+|   |-- Provisioning_Source.txt
+|   |-- Qubriq_Consolidated_Audit.ps1
+|   |-- Qubriq_Consolidated_Audit_20261124_182745.txt
+|   |-- Stage2_Remaining_Source.txt
+|   |-- Stage2_Source_Inspection.txt
+|   |-- Stage3_Missing_Inspection.txt
+|   |-- Stage3_Preparation_Inspection.txt
+|   |-- Stage3F_AddLoadOptimizationPersistence.sql
+|-- backend
+|   |-- Qubriq.API
+|   |   |-- Authorization
+|   |   |   |-- PermissionAuthorizationHandler.cs
+|   |   |   |-- PermissionRequirement.cs
+|   |   |-- Controllers
+|   |   |   |-- AdminBootstrapController.cs
+|   |   |   |-- AdminCustomersController.cs
+|   |   |   |-- AdminRecipientsController.cs
+|   |   |   |-- AdminShipmentAssignmentsController.cs
+|   |   |   |-- AdminUsersController.cs
+|   |   |   |-- AuthController.cs
+|   |   |   |-- BookingsController.cs
+|   |   |   |-- CustomersController.cs
+|   |   |   |-- DeliveryOperationsController.cs
+|   |   |   |-- DispatcherController.cs
+|   |   |   |-- FleetController.cs
+|   |   |   |-- HealthController.cs
+|   |   |   |-- LoadOptimizationController.cs
+|   |   |   |-- RecipientShipmentsController.cs
+|   |   |   |-- ShipmentOperationsController.cs
+|   |   |-- Data
+|   |   |   |-- QubriqDbContext.cs
+|   |   |-- DTOs
+|   |   |   |-- Admin
+|   |   |   |   |-- CreateCustomerAccountRequest.cs
+|   |   |   |   |-- CreateOperationsDispatcherRequest.cs
+|   |   |   |-- Auth
+|   |   |   |   |-- AuthResponse.cs
+|   |   |   |   |-- BootstrapAdminRequest.cs
+|   |   |   |   |-- LoginRequest.cs
+|   |   |   |-- LoadOptimization
+|   |   |   |   |-- LoadOptimizationRequest.cs
+|   |   |   |   |-- LoadOptimizationResponse.cs
+|   |   |   |-- CreateBookingRequest.cs
+|   |   |   |-- CreateCustomerRequest.cs
+|   |   |   |-- UpdateCustomerRequest.cs
+|   |   |   |-- UpdateCustomerStatusRequest.cs
+|   |   |-- Migrations
+|   |   |   |-- 20261123172349_InitialDatabaseSchema.cs
+|   |   |   |-- 20261123172349_InitialDatabaseSchema.Designer.cs
+|   |   |   |-- 20261123182313_AddBookingDetails.cs
+|   |   |   |-- 20261123182313_AddBookingDetails.Designer.cs
+|   |   |   |-- 20261124054938_AddHybridRbacAndRecipientAccess.cs
+|   |   |   |-- 20261124054938_AddHybridRbacAndRecipientAccess.Designer.cs
+|   |   |   |-- 20261124173536_AddLoadOptimizationPersistence.cs
+|   |   |   |-- 20261124173536_AddLoadOptimizationPersistence.Designer.cs
+|   |   |   |-- 20261126033429_UpdateDatabaseStructure.cs
+|   |   |   |-- 20261126033429_UpdateDatabaseStructure.Designer.cs
+|   |   |   |-- Add_Load_Optimization_Permission.sql
+|   |   |   |-- QubriqDbContextModelSnapshot.cs
+|   |   |   |-- Seed_Rbac_Roles_Permissions.sql
+|   |   |-- Models
+|   |   |   |-- AuditLog.cs
+|   |   |   |-- Customer.cs
+|   |   |   |-- DeliveryProof.cs
+|   |   |   |-- Driver.cs
+|   |   |   |-- ExternalLogin.cs
+|   |   |   |-- LoadingPlanApproval.cs
+|   |   |   |-- OptimizationRun.cs
+|   |   |   |-- PackagePlacement.cs
+|   |   |   |-- Permission.cs
+|   |   |   |-- Role.cs
+|   |   |   |-- RolePermission.cs
+|   |   |   |-- Shipment.cs
+|   |   |   |-- ShipmentAssignment.cs
+|   |   |   |-- ShipmentPackage.cs
+|   |   |   |-- ShipmentRecipient.cs
+|   |   |   |-- User.cs
+|   |   |   |-- UserRole.cs
+|   |   |   |-- Vehicle.cs
+|   |   |-- Properties
+|   |   |   |-- launchSettings.json
+|   |   |-- Services
+|   |   |   |-- LoadOptimization
+|   |   |   |   |-- LoadOptimizationService.cs
+|   |   |   |-- AuthService.cs
+|   |   |-- appsettings.json
+|   |   |-- Program.cs
+|   |   |-- Qubriq.API.csproj
+|   |   |-- Qubriq.API.http
+|-- docs
+|   |-- development
+|   |   |-- VERSIONS.txt
+|   |-- modules
+|   |   |-- STAGE-1-DATABASE-FOUNDATION.md
+|   |   |-- STAGE-2-BOOKING-API.md
+|   |   |-- STAGE-2-CUSTOMER-MANAGEMENT.md
+|   |-- README.md
+|-- frontend
+|   |-- src
+|   |   |-- components
+|   |   |   |-- loadOptimization
+|   |   |   |   |-- DatabaseLoadOptimization.jsx
+|   |   |   |   |-- LoadScene3D.jsx
+|   |   |-- context
+|   |   |   |-- AuthContext.jsx
+|   |   |-- layouts
+|   |   |   |-- DashboardLayout.jsx
+|   |   |-- pages
+|   |   |   |-- BookingsPage.jsx
+|   |   |   |-- CommandCenterPage.jsx
+|   |   |   |-- CustomerPortalPage.jsx
+|   |   |   |-- CustomersPage.jsx
+|   |   |   |-- DeliveryOperationsPage.jsx
+|   |   |   |-- FleetPage.jsx
+|   |   |   |-- LandingPage.jsx
+|   |   |   |-- LoadOptimizationPage.jsx
+|   |   |   |-- LoginPage.jsx
+|   |   |   |-- ModulePage.jsx
+|   |   |   |-- NotFoundPage.jsx
+|   |   |   |-- RecipientPortalPage.jsx
+|   |   |   |-- ShipmentDetailsPage.jsx
+|   |   |   |-- ShipmentsPage.jsx
+|   |   |   |-- SignupPage.jsx
+|   |   |   |-- UnauthorizedPage.jsx
+|   |   |-- routes
+|   |   |   |-- AppRoutes.jsx
+|   |   |   |-- ProtectedRoute.jsx
+|   |   |   |-- roleHome.js
+|   |   |-- services
+|   |   |   |-- apiClient.js
+|   |   |   |-- authService.js
+|   |   |   |-- bookingService.js
+|   |   |   |-- customerService.js
+|   |   |   |-- deliveryOperationsService.js
+|   |   |   |-- dispatcherService.js
+|   |   |   |-- fleetService.js
+|   |   |   |-- loadOptimizationService.js
+|   |   |   |-- recipientService.js
+|   |   |   |-- shipmentOperationsService.js
+|   |   |-- styles
+|   |   |   |-- auth.css
+|   |   |   |-- bookings.css
+|   |   |   |-- customers.css
+|   |   |   |-- dashboard.css
+|   |   |   |-- dispatcher.css
+|   |   |   |-- landing.css
+|   |   |   |-- load-optimization.css
+|   |   |-- App.jsx
+|   |   |-- index.css
+|   |   |-- main.jsx
+|   |-- index.html
+|   |-- package.json
+|   |-- package-lock.json
+|   |-- vite.config.js
+|-- tests
+|   |-- Run-Qubriq-Tests.ps1
+|-- .gitignore
+|-- PHASE1_SOURCE_AUDIT.txt
+|-- project-structure.txt
+|-- Qubriq_PreAudit.ps1
+|-- README.md

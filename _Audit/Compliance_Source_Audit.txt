@@ -1,0 +1,2134 @@
+﻿**********************
+Windows PowerShell transcript start
+Start time: 20261126104421
+Username: DHARUN-PC\dharu
+RunAs User: DHARUN-PC\dharu
+Configuration Name: 
+Machine: DHARUN-PC (Microsoft Windows NT 10.0.26300.0)
+Host Application: C:\WINDOWS\System32\WindowsPowerShell\v1.0\powershell.exe -noexit -command try { . "c:\Users\dharu\AppData\Local\Programs\Microsoft VS Code\661626d0e7\resources\app\out\vs\workbench\contrib\terminal\common\scripts\shellIntegration.ps1" } catch {}
+Process ID: 25312
+PSVersion: 5.1.26100.9818
+PSEdition: Desktop
+PSCompatibleVersions: 1.0, 2.0, 3.0, 4.0, 5.0, 5.1.26100.9818
+BuildVersion: 10.0.26100.9818
+CLRVersion: 4.0.30319.42000
+WSManStackVersion: 3.0
+PSRemotingProtocolVersion: 2.3
+SerializationVersion: 1.1.0.1
+**********************
+Transcript started, output file is D:\Project_Qubriq\_Audit\Compliance_Source_Audit.txt
+
+========== COMPLIANCE SOURCE AUDIT ==========
+
+========== backend\Qubriq.API\Data\QubriqDbContext.cs ==========
+using Microsoft.EntityFrameworkCore;
+using Qubriq.API.Models;
+
+namespace Qubriq.API.Data;
+
+public class QubriqDbContext : DbContext
+{
+    public QubriqDbContext(DbContextOptions<QubriqDbContext> options)
+        : base(options)
+    {
+    }
+
+    public DbSet<User> Users => Set<User>();
+    public DbSet<Role> Roles => Set<Role>();
+    public DbSet<UserRole> UserRoles => Set<UserRole>();
+    public DbSet<Permission> Permissions => Set<Permission>();
+    public DbSet<RolePermission> RolePermissions => Set<RolePermission>();
+    public DbSet<ExternalLogin> ExternalLogins => Set<ExternalLogin>();
+    public DbSet<Customer> Customers => Set<Customer>();
+    public DbSet<Shipment> Shipments => Set<Shipment>();
+    public DbSet<Vehicle> Vehicles => Set<Vehicle>();
+    public DbSet<Driver> Drivers => Set<Driver>();
+    public DbSet<ShipmentAssignment> ShipmentAssignments => Set<ShipmentAssignment>();
+    public DbSet<ShipmentRecipient> ShipmentRecipients => Set<ShipmentRecipient>();
+    public DbSet<DeliveryProof> DeliveryProofs => Set<DeliveryProof>();
+    public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
+
+    public DbSet<ShipmentPackage> ShipmentPackages => Set<ShipmentPackage>();
+    public DbSet<OptimizationRun> OptimizationRuns => Set<OptimizationRun>();
+    public DbSet<PackagePlacement> PackagePlacements => Set<PackagePlacement>();
+    public DbSet<LoadingPlanApproval> LoadingPlanApprovals => Set<LoadingPlanApproval>();
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        base.OnModelCreating(modelBuilder);
+
+        // ==========================================
+        // USERS
+        // ==========================================
+
+        modelBuilder.Entity<User>(entity =>
+        {
+            entity.ToTable("Users");
+            entity.HasKey(x => x.Id);
+
+            entity.Property(x => x.FullName)
+                .HasMaxLength(150)
+                .IsRequired();
+
+            entity.Property(x => x.Email)
+                .HasMaxLength(254)
+                .IsRequired();
+
+            entity.Property(x => x.PasswordHash)
+                .HasMaxLength(500)
+                .IsRequired(false);
+
+            entity.Property(x => x.RecipientType)
+                .HasMaxLength(30);
+
+            entity.HasIndex(x => x.Email).IsUnique();
+
+            entity.HasOne(x => x.Customer)
+                .WithOne(x => x.User)
+                .HasForeignKey<Customer>(x => x.UserId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(x => x.Driver)
+                .WithOne(x => x.User)
+                .HasForeignKey<Driver>(x => x.UserId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        // ==========================================
+        // ROLES
+        // ==========================================
+
+        modelBuilder.Entity<Role>(entity =>
+        {
+            entity.ToTable("Roles");
+            entity.HasKey(x => x.Id);
+
+            entity.Property(x => x.Name)
+                .HasMaxLength(60)
+                .IsRequired();
+
+            entity.Property(x => x.Description)
+                .HasMaxLength(250);
+
+            entity.HasIndex(x => x.Name).IsUnique();
+        });
+
+        // ==========================================
+        // USER ROLES
+        // ==========================================
+
+        modelBuilder.Entity<UserRole>(entity =>
+        {
+            entity.ToTable("UserRoles");
+            entity.HasKey(x => new { x.UserId, x.RoleId });
+
+            entity.HasOne(x => x.User)
+                .WithMany(x => x.UserRoles)
+                .HasForeignKey(x => x.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne(x => x.Role)
+                .WithMany(x => x.UserRoles)
+                .HasForeignKey(x => x.RoleId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        // ==========================================
+        // PERMISSIONS
+        // ==========================================
+
+        modelBuilder.Entity<Permission>(entity =>
+        {
+            entity.ToTable("Permissions");
+            entity.HasKey(x => x.Id);
+
+            entity.Property(x => x.Code)
+                .HasMaxLength(120)
+                .IsRequired();
+
+            entity.Property(x => x.Module)
+                .HasMaxLength(80)
+                .IsRequired();
+
+            entity.Property(x => x.Action)
+                .HasMaxLength(80)
+                .IsRequired();
+
+            entity.Property(x => x.Description)
+                .HasMaxLength(300);
+
+            entity.HasIndex(x => x.Code).IsUnique();
+        });
+
+        // ==========================================
+        // ROLE PERMISSIONS
+        // ==========================================
+
+        modelBuilder.Entity<RolePermission>(entity =>
+        {
+            entity.ToTable("RolePermissions");
+            entity.HasKey(x => new { x.RoleId, x.PermissionId });
+
+            entity.HasOne(x => x.Role)
+                .WithMany(x => x.RolePermissions)
+                .HasForeignKey(x => x.RoleId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne(x => x.Permission)
+                .WithMany(x => x.RolePermissions)
+                .HasForeignKey(x => x.PermissionId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        // ==========================================
+        // EXTERNAL LOGINS
+        // ==========================================
+
+        modelBuilder.Entity<ExternalLogin>(entity =>
+        {
+            entity.ToTable("ExternalLogins");
+            entity.HasKey(x => x.Id);
+
+            entity.Property(x => x.Provider)
+                .HasMaxLength(50)
+                .IsRequired();
+
+            entity.Property(x => x.ProviderSubject)
+                .HasMaxLength(255)
+                .IsRequired();
+
+            entity.HasIndex(x => new
+            {
+                x.Provider,
+                x.ProviderSubject
+            }).IsUnique();
+
+            entity.HasIndex(x => x.UserId);
+
+            entity.HasOne(x => x.User)
+                .WithMany(x => x.ExternalLogins)
+                .HasForeignKey(x => x.UserId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        // ==========================================
+        // CUSTOMERS
+        // ==========================================
+
+        modelBuilder.Entity<Customer>(entity =>
+        {
+            entity.ToTable("Customers");
+            entity.HasKey(x => x.Id);
+
+            entity.Property(x => x.CompanyName)
+                .HasMaxLength(200)
+                .IsRequired();
+
+            entity.Property(x => x.ContactName).HasMaxLength(150);
+            entity.Property(x => x.Email).HasMaxLength(254);
+            entity.Property(x => x.Phone).HasMaxLength(30);
+            entity.Property(x => x.Address).HasMaxLength(500);
+
+            entity.HasIndex(x => x.UserId).IsUnique();
+        });
+
+        // ==========================================
+        // SHIPMENTS
+        // ==========================================
+
+        modelBuilder.Entity<Shipment>(entity =>
+        {
+            entity.ToTable("Shipments");
+            entity.HasKey(x => x.Id);
+
+            entity.Property(x => x.TrackingNumber)
+                .HasMaxLength(60)
+                .IsRequired();
+
+            entity.Property(x => x.Origin)
+                .HasMaxLength(250)
+                .IsRequired();
+
+            entity.Property(x => x.Destination)
+                .HasMaxLength(250)
+                .IsRequired();
+
+            entity.Property(x => x.Status)
+                .HasMaxLength(40)
+                .IsRequired();
+
+            // Existing booking details
+            entity.Property(x => x.CargoName)
+                .HasMaxLength(200)
+                .IsRequired(false);
+
+            entity.Property(x => x.CargoCategory).HasMaxLength(100);
+            entity.Property(x => x.PackageCount).IsRequired(false);
+
+            entity.Property(x => x.TotalWeightKg)
+                .HasPrecision(12, 2)
+                .IsRequired(false);
+
+            entity.Property(x => x.LengthCm).HasPrecision(12, 2);
+            entity.Property(x => x.WidthCm).HasPrecision(12, 2);
+            entity.Property(x => x.HeightCm).HasPrecision(12, 2);
+
+            entity.Property(x => x.IsFragile).IsRequired(false);
+
+            entity.Property(x => x.SpecialHandlingRequirements)
+                .HasMaxLength(500);
+
+            entity.Property(x => x.Priority)
+                .HasMaxLength(20)
+                .IsRequired(false);
+
+            entity.Property(x => x.PickupDateUtc).IsRequired(false);
+            entity.Property(x => x.DeliveryTimeWindow).HasMaxLength(100);
+            entity.Property(x => x.AdditionalInstructions).HasMaxLength(1000);
+
+            entity.HasIndex(x => x.TrackingNumber).IsUnique();
+
+            entity.HasOne(x => x.Customer)
+                .WithMany(x => x.Shipments)
+                .HasForeignKey(x => x.CustomerId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        // ==========================================
+        // VEHICLES
+        // ==========================================
+
+        modelBuilder.Entity<Vehicle>(entity =>
+        {
+            entity.ToTable("Vehicles");
+            entity.HasKey(x => x.Id);
+
+            entity.Property(x => x.RegistrationNumber)
+                .HasMaxLength(30)
+                .IsRequired();
+
+            entity.Property(x => x.VehicleType)
+                .HasMaxLength(80)
+                .IsRequired();
+
+            entity.Property(x => x.CapacityKg)
+                .HasColumnType("decimal(12,2)");
+
+            entity.Property(x => x.CargoLengthCm)
+                .HasPrecision(12, 2)
+                .IsRequired(false);
+
+            entity.Property(x => x.CargoWidthCm)
+                .HasPrecision(12, 2)
+                .IsRequired(false);
+
+            entity.Property(x => x.CargoHeightCm)
+                .HasPrecision(12, 2)
+                .IsRequired(false);
+
+            entity.Property(x => x.Status)
+                .HasMaxLength(40)
+                .IsRequired();
+
+            entity.HasIndex(x => x.RegistrationNumber).IsUnique();
+        });
+
+        // ==========================================
+        // SHIPMENT PACKAGES
+        // ==========================================
+
+        modelBuilder.Entity<ShipmentPackage>(entity =>
+        {
+            entity.ToTable("ShipmentPackages");
+            entity.HasKey(x => x.Id);
+
+            entity.Property(x => x.Description)
+                .HasMaxLength(250)
+                .IsRequired();
+
+            entity.Property(x => x.PackageCode).HasMaxLength(80);
+            entity.Property(x => x.Category).HasMaxLength(100);
+            entity.Property(x => x.Quantity).IsRequired();
+
+            entity.Property(x => x.LengthCm).HasPrecision(12, 2);
+            entity.Property(x => x.WidthCm).HasPrecision(12, 2);
+            entity.Property(x => x.HeightCm).HasPrecision(12, 2);
+            entity.Property(x => x.WeightKg).HasPrecision(12, 2);
+
+            entity.Property(x => x.SpecialHandlingRequirements)
+                .HasMaxLength(500);
+
+            entity.HasOne(x => x.Shipment)
+                .WithMany(x => x.Packages)
+                .HasForeignKey(x => x.ShipmentId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasIndex(x => x.ShipmentId);
+        });
+
+        // ==========================================
+        // OPTIMIZATION RUNS
+        // ==========================================
+
+        modelBuilder.Entity<OptimizationRun>(entity =>
+        {
+            entity.ToTable("OptimizationRuns");
+            entity.HasKey(x => x.Id);
+
+            entity.Property(x => x.Algorithm)
+                .HasMaxLength(100)
+                .IsRequired();
+
+            entity.Property(x => x.Status)
+                .HasMaxLength(40)
+                .IsRequired();
+
+            entity.Property(x => x.VehicleLengthCm).HasPrecision(12, 2);
+            entity.Property(x => x.VehicleWidthCm).HasPrecision(12, 2);
+            entity.Property(x => x.VehicleHeightCm).HasPrecision(12, 2);
+            entity.Property(x => x.VehicleCapacityKg).HasPrecision(12, 2);
+
+            entity.Property(x => x.TotalWeightKg).HasPrecision(12, 2);
+            entity.Property(x => x.UsedWeightKg).HasPrecision(12, 2);
+            entity.Property(x => x.WeightUtilizationPercent).HasPrecision(8, 2);
+            entity.Property(x => x.VolumeUtilizationPercent).HasPrecision(8, 2);
+
+            entity.Property(x => x.Warnings)
+                .HasColumnType("longtext");
+
+            entity.HasOne(x => x.Shipment)
+                .WithMany(x => x.OptimizationRuns)
+                .HasForeignKey(x => x.ShipmentId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(x => x.Vehicle)
+                .WithMany(x => x.OptimizationRuns)
+                .HasForeignKey(x => x.VehicleId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(x => x.CreatedByUser)
+                .WithMany()
+                .HasForeignKey(x => x.CreatedByUserId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasIndex(x => x.ShipmentId);
+            entity.HasIndex(x => x.VehicleId);
+            entity.HasIndex(x => x.CreatedByUserId);
+            entity.HasIndex(x => x.CreatedAtUtc);
+        });
+
+        // ==========================================
+        // PACKAGE PLACEMENTS
+        // ==========================================
+
+        modelBuilder.Entity<PackagePlacement>(entity =>
+        {
+            entity.ToTable("PackagePlacements");
+            entity.HasKey(x => x.Id);
+
+            entity.Property(x => x.PackageDescription)
+                .HasMaxLength(250)
+                .IsRequired();
+
+            entity.Property(x => x.LengthCm).HasPrecision(12, 2);
+            entity.Property(x => x.WidthCm).HasPrecision(12, 2);
+            entity.Property(x => x.HeightCm).HasPrecision(12, 2);
+            entity.Property(x => x.WeightKg).HasPrecision(12, 2);
+
+            entity.Property(x => x.PlacementStatus)
+                .HasMaxLength(20)
+                .IsRequired();
+
+            entity.Property(x => x.X).HasPrecision(12, 2);
+            entity.Property(x => x.Y).HasPrecision(12, 2);
+            entity.Property(x => x.Z).HasPrecision(12, 2);
+
+            entity.Property(x => x.Orientation).HasMaxLength(60);
+            entity.Property(x => x.UnplacedReason).HasMaxLength(500);
+
+            entity.HasOne(x => x.OptimizationRun)
+                .WithMany(x => x.Placements)
+                .HasForeignKey(x => x.OptimizationRunId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(x => x.ShipmentPackage)
+                .WithMany(x => x.Placements)
+                .HasForeignKey(x => x.ShipmentPackageId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasIndex(x => x.OptimizationRunId);
+            entity.HasIndex(x => x.ShipmentPackageId);
+
+            entity.HasIndex(x => new
+            {
+                x.OptimizationRunId,
+                x.ShipmentPackageId,
+                x.UnitNumber
+            }).IsUnique();
+        });
+
+        // ==========================================
+        // LOADING PLAN APPROVALS
+        // ==========================================
+
+        modelBuilder.Entity<LoadingPlanApproval>(entity =>
+        {
+            entity.ToTable("LoadingPlanApprovals");
+            entity.HasKey(x => x.Id);
+
+            entity.Property(x => x.Decision)
+                .HasMaxLength(20)
+                .IsRequired();
+
+            entity.Property(x => x.Comments).HasMaxLength(1000);
+
+            entity.HasOne(x => x.OptimizationRun)
+                .WithMany(x => x.Approvals)
+                .HasForeignKey(x => x.OptimizationRunId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(x => x.ReviewedByUser)
+                .WithMany()
+                .HasForeignKey(x => x.ReviewedByUserId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasIndex(x => x.OptimizationRunId);
+            entity.HasIndex(x => x.ReviewedByUserId);
+            entity.HasIndex(x => x.ReviewedAtUtc);
+        });
+        // ==========================================
+        // DRIVERS
+        // ==========================================
+
+        modelBuilder.Entity<Driver>(entity =>
+        {
+            entity.ToTable("Drivers");
+            entity.HasKey(x => x.Id);
+
+            entity.Property(x => x.FullName)
+                .HasMaxLength(150)
+                .IsRequired();
+
+            entity.Property(x => x.Phone).HasMaxLength(30);
+
+            entity.Property(x => x.LicenseNumber)
+                .HasMaxLength(60)
+                .IsRequired();
+
+            entity.Property(x => x.Status)
+                .HasMaxLength(40)
+                .IsRequired();
+
+            entity.HasIndex(x => x.LicenseNumber).IsUnique();
+            entity.HasIndex(x => x.UserId).IsUnique();
+        });
+
+        // ==========================================
+        // SHIPMENT ASSIGNMENTS
+        // ==========================================
+
+        modelBuilder.Entity<ShipmentAssignment>(entity =>
+        {
+            entity.ToTable("ShipmentAssignments");
+            entity.HasKey(x => x.Id);
+
+            entity.Property(x => x.Status)
+                .HasMaxLength(40)
+                .IsRequired();
+
+            entity.HasOne(x => x.Shipment)
+                .WithMany(x => x.Assignments)
+                .HasForeignKey(x => x.ShipmentId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(x => x.Vehicle)
+                .WithMany(x => x.Assignments)
+                .HasForeignKey(x => x.VehicleId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(x => x.Driver)
+                .WithMany(x => x.Assignments)
+                .HasForeignKey(x => x.DriverId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasIndex(x => x.ShipmentId);
+            entity.HasIndex(x => x.VehicleId);
+            entity.HasIndex(x => x.DriverId);
+        });
+
+        // ==========================================
+        // SHIPMENT RECIPIENTS
+        // ==========================================
+
+        modelBuilder.Entity<ShipmentRecipient>(entity =>
+        {
+            entity.ToTable("ShipmentRecipients");
+            entity.HasKey(x => x.Id);
+
+            entity.HasOne(x => x.Shipment)
+                .WithMany()
+                .HasForeignKey(x => x.ShipmentId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(x => x.User)
+                .WithMany(x => x.ShipmentRecipients)
+                .HasForeignKey(x => x.UserId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasIndex(x => new
+            {
+                x.ShipmentId,
+                x.UserId
+            }).IsUnique();
+        });
+
+        // ==========================================
+        // DELIVERY PROOFS
+        // ==========================================
+
+        modelBuilder.Entity<DeliveryProof>(entity =>
+        {
+            entity.ToTable("DeliveryProofs");
+            entity.HasKey(x => x.Id);
+
+            entity.Property(x => x.ProofType)
+                .HasMaxLength(50)
+                .IsRequired();
+
+            entity.Property(x => x.FileReference)
+                .HasMaxLength(500);
+
+            entity.Property(x => x.Remarks)
+                .HasMaxLength(1000);
+
+            entity.HasOne(x => x.Shipment)
+                .WithMany()
+                .HasForeignKey(x => x.ShipmentId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(x => x.SubmittedByUser)
+                .WithMany(x => x.DeliveryProofs)
+                .HasForeignKey(x => x.SubmittedByUserId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasIndex(x => x.ShipmentId);
+            entity.HasIndex(x => x.SubmittedByUserId);
+        });
+
+        // ==========================================
+        // AUDIT LOGS
+        // ==========================================
+
+        modelBuilder.Entity<AuditLog>(entity =>
+        {
+            entity.ToTable("AuditLogs");
+            entity.HasKey(x => x.Id);
+
+            entity.Property(x => x.Action)
+                .HasMaxLength(120)
+                .IsRequired();
+
+            entity.Property(x => x.EntityType)
+                .HasMaxLength(100)
+                .IsRequired();
+
+            entity.Property(x => x.EntityId)
+                .HasMaxLength(100);
+
+            entity.Property(x => x.Details)
+                .HasColumnType("longtext");
+
+            entity.HasOne(x => x.User)
+                .WithMany(x => x.AuditLogs)
+                .HasForeignKey(x => x.UserId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            entity.HasIndex(x => x.UserId);
+            entity.HasIndex(x => x.CreatedAtUtc);
+            entity.HasIndex(x => new
+            {
+                x.EntityType,
+                x.EntityId
+            });
+        });
+    }
+}
+
+
+========== backend\Qubriq.API\Models\Shipment.cs ==========
+namespace Qubriq.API.Models;
+
+public class Shipment
+{
+    public long Id { get; set; }
+
+    public string TrackingNumber { get; set; } = string.Empty;
+
+    public long CustomerId { get; set; }
+
+    public string Origin { get; set; } = string.Empty;
+
+    public string Destination { get; set; } = string.Empty;
+
+    public string Status { get; set; } = "Draft";
+
+    public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
+
+    public DateTime? ExpectedDeliveryUtc { get; set; }
+
+    // Cargo details
+    public string? CargoName { get; set; }
+
+    public string? CargoCategory { get; set; }
+
+    public int? PackageCount { get; set; }
+
+    public decimal? TotalWeightKg { get; set; }
+
+    public decimal? LengthCm { get; set; }
+
+    public decimal? WidthCm { get; set; }
+
+    public decimal? HeightCm { get; set; }
+
+    public bool? IsFragile { get; set; }
+
+    public string? SpecialHandlingRequirements { get; set; }
+
+    // Transport details
+    public string? Priority { get; set; }
+
+    public DateTime? PickupDateUtc { get; set; }
+
+    public string? DeliveryTimeWindow { get; set; }
+
+    public string? AdditionalInstructions { get; set; }
+
+    public Customer Customer { get; set; } = null!;
+
+    public ICollection<ShipmentAssignment> Assignments { get; set; }
+        = new List<ShipmentAssignment>();
+
+    public ICollection<ShipmentPackage> Packages { get; set; }
+        = new List<ShipmentPackage>();
+
+    public ICollection<OptimizationRun> OptimizationRuns { get; set; }
+        = new List<OptimizationRun>();
+}
+
+
+========== backend\Qubriq.API\Models\Vehicle.cs ==========
+namespace Qubriq.API.Models;
+
+public class Vehicle
+{
+    public long Id { get; set; }
+    public string RegistrationNumber { get; set; } = string.Empty;
+    public string VehicleType { get; set; } = string.Empty;
+    public decimal CapacityKg { get; set; }
+
+    // Internal cargo compartment dimensions in centimetres.
+    // Nullable for compatibility with existing vehicle records.
+    public decimal? CargoLengthCm { get; set; }
+    public decimal? CargoWidthCm { get; set; }
+    public decimal? CargoHeightCm { get; set; }
+
+    public string Status { get; set; } = "Available";
+
+    public ICollection<ShipmentAssignment> Assignments { get; set; }
+        = new List<ShipmentAssignment>();
+
+    public ICollection<OptimizationRun> OptimizationRuns { get; set; }
+        = new List<OptimizationRun>();
+}
+
+
+========== backend\Qubriq.API\Program.cs ==========
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.IdentityModel.Tokens;
+using Qubriq.API.Data;
+using Microsoft.AspNetCore.Authorization;
+using Qubriq.API.Authorization;
+using Qubriq.API.Services;
+using Qubriq.API.Services.LoadOptimization;
+
+var builder = WebApplication.CreateBuilder(args);
+
+builder.Services.AddControllers();
+builder.Services.AddOpenApi();
+
+// ==========================================
+// MYSQL DATABASE CONFIGURATION
+// ==========================================
+
+var connectionString = builder.Configuration
+    .GetConnectionString("QubriqDatabase");
+
+if (string.IsNullOrWhiteSpace(connectionString))
+{
+    throw new InvalidOperationException(
+        "QubriqDatabase connection string is missing.");
+}
+
+builder.Services.AddDbContext<QubriqDbContext>(options =>
+    options.UseMySQL(connectionString));
+// ==========================================
+// APPLICATION SERVICES
+// ==========================================
+
+builder.Services.AddScoped<AuthService>();
+builder.Services.AddScoped<ILoadOptimizationService, LoadOptimizationService>();
+builder.Services.AddScoped<IAuthorizationHandler, PermissionAuthorizationHandler>();
+
+// ==========================================
+// JWT AUTHENTICATION CONFIGURATION
+// ==========================================
+
+var jwtSigningKey = builder.Configuration["Jwt:SigningKey"];
+var jwtIssuer = builder.Configuration["Jwt:Issuer"];
+var jwtAudience = builder.Configuration["Jwt:Audience"];
+
+if (string.IsNullOrWhiteSpace(jwtSigningKey) ||
+    string.IsNullOrWhiteSpace(jwtIssuer) ||
+    string.IsNullOrWhiteSpace(jwtAudience))
+{
+    throw new InvalidOperationException(
+        "JWT configuration is incomplete. Check .NET User Secrets.");
+}
+
+byte[] signingKeyBytes;
+
+try
+{
+    signingKeyBytes = Convert.FromBase64String(jwtSigningKey);
+}
+catch (FormatException)
+{
+    throw new InvalidOperationException(
+        "JWT signing key must be valid Base64.");
+}
+
+if (signingKeyBytes.Length < 32)
+{
+    throw new InvalidOperationException(
+        "JWT signing key must contain at least 32 bytes.");
+}
+
+var signingKey = new SymmetricSecurityKey(signingKeyBytes);
+
+builder.Services
+    .AddAuthentication(options =>
+    {
+        options.DefaultAuthenticateScheme =
+            JwtBearerDefaults.AuthenticationScheme;
+
+        options.DefaultChallengeScheme =
+            JwtBearerDefaults.AuthenticationScheme;
+    })
+    .AddJwtBearer(options =>
+    {
+        options.RequireHttpsMetadata = !builder.Environment.IsDevelopment();
+        options.SaveToken = false;
+        options.MapInboundClaims = false;
+
+        options.TokenValidationParameters =
+            new TokenValidationParameters
+            {
+                ValidateIssuerSigningKey = true,
+                IssuerSigningKey = signingKey,
+
+                ValidateIssuer = true,
+                ValidIssuer = jwtIssuer,
+
+                ValidateAudience = true,
+                ValidAudience = jwtAudience,
+
+                ValidateLifetime = true,
+                RequireExpirationTime = true,
+
+                ClockSkew = TimeSpan.FromSeconds(30),
+
+                ValidAlgorithms = new[]
+                {
+                    SecurityAlgorithms.HmacSha256
+                }
+            };
+    });
+
+// ==========================================
+// AUTHORIZATION
+// ==========================================
+
+builder.Services.AddAuthorization(options =>
+{
+    options.AddPolicy("BookingsRead", policy =>
+        policy.RequireAuthenticatedUser()
+            .AddRequirements(new PermissionRequirement(
+                "bookings.read_all",
+                "bookings.read_own")));
+
+    options.AddPolicy("BookingsReadAll", policy =>
+        policy.RequireAuthenticatedUser()
+            .AddRequirements(new PermissionRequirement(
+                "bookings.read_all")));
+
+    options.AddPolicy("BookingsCreate", policy =>
+        policy.RequireAuthenticatedUser()
+            .AddRequirements(new PermissionRequirement(
+                "bookings.create")));
+    options.AddPolicy("AdminCustomerProvision", policy =>
+    {
+        policy.RequireAuthenticatedUser();
+        policy.RequireRole("Admin");
+
+        // Both permissions are required.
+        policy.AddRequirements(
+            new PermissionRequirement("users.create"));
+
+        policy.AddRequirements(
+            new PermissionRequirement("users.assign_role"));
+    });
+});
+
+// ==========================================
+// CORS CONFIGURATION
+// ==========================================
+
+builder.Services.AddCors(options =>
+{
+    options.AddPolicy("QubriqFrontend", policy =>
+    {
+        policy
+            .WithOrigins("http://127.0.0.1:5173")
+            .AllowAnyHeader()
+            .AllowAnyMethod();
+    });
+});
+
+// ==========================================
+// BUILD APPLICATION
+// ==========================================
+
+var app = builder.Build();
+
+if (app.Environment.IsDevelopment())
+{
+    app.MapOpenApi();
+}
+
+app.UseCors("QubriqFrontend");
+
+app.UseAuthentication();
+app.UseAuthorization();
+
+app.MapControllers();
+
+// ==========================================
+// DATABASE HEALTH ENDPOINT
+// ==========================================
+
+app.MapGet("/api/database/health",
+    async (QubriqDbContext dbContext) =>
+    {
+        try
+        {
+            await dbContext.Database.OpenConnectionAsync();
+            await dbContext.Database.CloseConnectionAsync();
+
+            return Results.Ok(new
+            {
+                database = "MySQL",
+                status = "Connected",
+                databaseName = "qubriq_dev"
+            });
+        }
+        catch (Exception ex)
+        {
+            app.Logger.LogError(
+                ex,
+                "Database connectivity check failed.");
+
+            return Results.Problem(
+                title: "Database connection failed",
+                detail: app.Environment.IsDevelopment()
+                    ? ex.GetBaseException().Message
+                    : null,
+                statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+    });
+
+// ==========================================
+// ROOT ENDPOINT
+// ==========================================
+
+app.MapGet("/", () => Results.Ok(new
+{
+    application = "Qubriq API",
+    status = "Running",
+    version = "0.1.0",
+    stage = 2
+}));
+
+app.Run();
+
+
+========== backend\Qubriq.API\Controllers\DispatcherController.cs ==========
+using System.Security.Claims;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using Qubriq.API.Data;
+
+namespace Qubriq.API.Controllers;
+
+[ApiController]
+[Route("api/dispatcher")]
+[Authorize(Roles = "Admin,OperationsDispatcher")]
+public class DispatcherController : ControllerBase
+{
+    private readonly QubriqDbContext _db;
+
+    public DispatcherController(QubriqDbContext db)
+    {
+        _db = db;
+    }
+
+    private long? GetUserId()
+    {
+        var value = User.FindFirst("sub")?.Value
+            ?? User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+
+        return long.TryParse(value, out var id) ? id : null;
+    }
+
+    private async Task<bool> HasPermissionAsync(string code)
+    {
+        var userId = GetUserId();
+        if (!userId.HasValue) return false;
+
+        var active = await _db.Users.AnyAsync(
+            x => x.Id == userId.Value && x.IsActive);
+
+        if (!active) return false;
+
+        return await _db.UserRoles
+            .Where(x => x.UserId == userId.Value)
+            .Join(
+                _db.RolePermissions,
+                userRole => userRole.RoleId,
+                rolePermission => rolePermission.RoleId,
+                (_, rolePermission) => rolePermission)
+            .AnyAsync(x =>
+                x.IsAllowed &&
+                x.Permission.Code == code);
+    }
+
+    // GET: api/dispatcher/dashboard
+    [HttpGet("dashboard")]
+    public async Task<IActionResult> GetDashboard()
+    {
+        if (!await HasPermissionAsync("dashboard.view"))
+            return Forbid();
+
+        var totalBookings = await _db.Shipments.CountAsync();
+
+        var draftBookings = await _db.Shipments
+            .CountAsync(x => x.Status == "Draft");
+
+        var confirmedBookings = await _db.Shipments
+            .CountAsync(x => x.Status == "Confirmed");
+
+        var rejectedBookings = await _db.Shipments
+            .CountAsync(x => x.Status == "Rejected");
+
+        var activeShipments = await _db.Shipments
+            .CountAsync(x =>
+                x.Status == "Assigned" ||
+                x.Status == "PickedUp" ||
+                x.Status == "InTransit");
+
+        var deliveredShipments = await _db.Shipments
+            .CountAsync(x => x.Status == "Delivered");
+
+        var availableVehicles = await _db.Vehicles
+            .CountAsync(x => x.Status == "Available");
+
+        var availableDrivers = await _db.Drivers
+            .CountAsync(x => x.Status == "Available");
+
+        var activeAssignments = await _db.ShipmentAssignments
+            .CountAsync(x => x.Status == "Active");
+
+        return Ok(new
+        {
+            bookings = new
+            {
+                total = totalBookings,
+                pending = draftBookings,
+                confirmed = confirmedBookings,
+                rejected = rejectedBookings
+            },
+            shipments = new
+            {
+                active = activeShipments,
+                delivered = deliveredShipments
+            },
+            fleet = new
+            {
+                availableVehicles,
+                availableDrivers,
+                activeAssignments
+            },
+            generatedAtUtc = DateTime.UtcNow
+        });
+    }
+
+    // GET: api/dispatcher/shipments
+    [HttpGet("shipments")]
+    public async Task<IActionResult> GetShipments(
+        [FromQuery] string? status,
+        [FromQuery] string? search)
+    {
+        if (!await HasPermissionAsync("shipments.read_all"))
+            return Forbid();
+
+        var query = _db.Shipments
+            .AsNoTracking()
+            .Include(x => x.Customer)
+            .AsQueryable();
+
+        if (!string.IsNullOrWhiteSpace(status) &&
+            !status.Equals("All", StringComparison.OrdinalIgnoreCase))
+        {
+            query = query.Where(x => x.Status == status);
+        }
+
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var term = search.Trim();
+
+            query = query.Where(x =>
+                x.TrackingNumber.Contains(term) ||
+                x.Origin.Contains(term) ||
+                x.Destination.Contains(term) ||
+                x.Customer.CompanyName.Contains(term));
+        }
+
+        var result = await query
+            .OrderByDescending(x => x.CreatedAtUtc)
+            .Select(x => new
+            {
+                x.Id,
+                trackingNumber = x.TrackingNumber,
+                customer = x.Customer.CompanyName,
+                origin = x.Origin,
+                destination = x.Destination,
+                cargoName = x.CargoName,
+                cargoCategory = x.CargoCategory,
+                packageCount = x.PackageCount,
+                weightKg = x.TotalWeightKg,
+                lengthCm = x.LengthCm,
+                widthCm = x.WidthCm,
+                heightCm = x.HeightCm,
+                priority = x.Priority,
+                pickupDateUtc = x.PickupDateUtc,
+                expectedDeliveryUtc = x.ExpectedDeliveryUtc,
+                status = x.Status,
+                createdAtUtc = x.CreatedAtUtc
+            })
+            .ToListAsync();
+
+        return Ok(result);
+    }
+
+    // PATCH: api/dispatcher/bookings/{id}/status
+    [HttpPatch("bookings/{id:long}/status")]
+    public async Task<IActionResult> UpdateBookingStatus(
+        long id,
+        [FromBody] BookingStatusRequest request)
+    {
+        if (string.IsNullOrWhiteSpace(request.Status))
+            return BadRequest(new { message = "Status is required." });
+
+        var target = request.Status.Trim();
+
+        if (target is not ("Confirmed" or "Rejected" or "Cancelled"))
+            return BadRequest(new
+            {
+                message = "Allowed statuses: Confirmed, Rejected, Cancelled."
+            });
+
+        var requiredPermission = target == "Cancelled"
+            ? "bookings.cancel"
+            : "bookings.update";
+
+        if (!await HasPermissionAsync(requiredPermission))
+            return Forbid();
+
+        var booking = await _db.Shipments
+            .FirstOrDefaultAsync(x => x.Id == id);
+
+        if (booking == null)
+            return NotFound(new { message = "Booking not found." });
+
+        var allowed =
+            booking.Status == "Draft" &&
+            target is "Confirmed" or "Rejected" or "Cancelled";
+
+        if (booking.Status == "Confirmed" && target == "Cancelled")
+            allowed = true;
+
+        if (!allowed)
+            return Conflict(new
+            {
+                message = $"Cannot change booking status from {booking.Status} to {target}."
+            });
+
+        var previousStatus = booking.Status;
+        booking.Status = target;
+
+        await _db.SaveChangesAsync();
+
+        return Ok(new
+        {
+            booking.Id,
+            booking.TrackingNumber,
+            previousStatus,
+            currentStatus = booking.Status,
+            message = "Booking status updated successfully."
+        });
+    }
+
+    // PATCH: api/dispatcher/shipments/{id}/status
+    [HttpPatch("shipments/{id:long}/status")]
+    public async Task<IActionResult> UpdateShipmentStatus(
+        long id,
+        [FromBody] ShipmentStatusRequest request)
+    {
+        if (!await HasPermissionAsync("shipments.status.update"))
+            return Forbid();
+
+        if (string.IsNullOrWhiteSpace(request.Status))
+            return BadRequest(new { message = "Status is required." });
+
+        var target = request.Status.Trim();
+
+        var allowedStatuses = new[]
+        {
+            "PickedUp",
+            "InTransit",
+            "Delivered"
+        };
+
+        if (!allowedStatuses.Contains(target))
+            return BadRequest(new
+            {
+                message = "Allowed statuses: PickedUp, InTransit, Delivered."
+            });
+
+        var shipment = await _db.Shipments
+            .FirstOrDefaultAsync(x => x.Id == id);
+
+        if (shipment == null)
+            return NotFound(new { message = "Shipment not found." });
+
+        var validTransition =
+            (shipment.Status == "Assigned" && target == "PickedUp") ||
+            (shipment.Status == "PickedUp" && target == "InTransit") ||
+            (shipment.Status == "InTransit" && target == "Delivered");
+
+        if (!validTransition)
+            return Conflict(new
+            {
+                message = $"Invalid shipment transition: {shipment.Status} to {target}."
+            });
+
+        var previousStatus = shipment.Status;
+        shipment.Status = target;
+
+        await _db.SaveChangesAsync();
+
+        return Ok(new
+        {
+            shipment.Id,
+            shipment.TrackingNumber,
+            previousStatus,
+            currentStatus = shipment.Status,
+            message = "Shipment status updated successfully."
+        });
+    }
+}
+
+public sealed class BookingStatusRequest
+{
+    public string Status { get; set; } = string.Empty;
+}
+
+public sealed class ShipmentStatusRequest
+{
+    public string Status { get; set; } = string.Empty;
+}
+
+========== backend\Qubriq.API\Controllers\FleetController.cs ==========
+using System.Data;
+using System.Security.Claims;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using Qubriq.API.Data;
+using Qubriq.API.Models;
+
+namespace Qubriq.API.Controllers;
+
+[ApiController]
+[Route("api/fleet")]
+[Authorize(Roles = "Admin,OperationsDispatcher")]
+public class FleetController : ControllerBase
+{
+    private readonly QubriqDbContext _db;
+
+    public FleetController(QubriqDbContext db)
+    {
+        _db = db;
+    }
+
+    private long? UserId()
+    {
+        var value = User.FindFirst("sub")?.Value
+            ?? User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+        return long.TryParse(value, out var id) ? id : null;
+    }
+
+    private async Task<bool> Allowed(string permission)
+    {
+        var id = UserId();
+        if (!id.HasValue) return false;
+
+        if (!await _db.Users.AnyAsync(x => x.Id == id.Value && x.IsActive))
+            return false;
+
+        return await _db.UserRoles
+            .Where(x => x.UserId == id.Value)
+            .Join(_db.RolePermissions,
+                ur => ur.RoleId,
+                rp => rp.RoleId,
+                (_, rp) => rp)
+            .AnyAsync(x => x.IsAllowed && x.Permission.Code == permission);
+    }
+
+    // PLANNING COMPATIBILITY
+
+    private static bool FitsInsideVehicle(
+        decimal length,
+        decimal width,
+        decimal height,
+        decimal vehicleLength,
+        decimal vehicleWidth,
+        decimal vehicleHeight)
+    {
+        // A package may be rotated into any of its six axis-aligned orientations.
+        return
+            (length <= vehicleLength && width <= vehicleWidth && height <= vehicleHeight) ||
+            (length <= vehicleLength && height <= vehicleWidth && width <= vehicleHeight) ||
+            (width <= vehicleLength && length <= vehicleWidth && height <= vehicleHeight) ||
+            (width <= vehicleLength && height <= vehicleWidth && length <= vehicleHeight) ||
+            (height <= vehicleLength && length <= vehicleWidth && width <= vehicleHeight) ||
+            (height <= vehicleLength && width <= vehicleWidth && length <= vehicleHeight);
+    }
+
+    // VEHICLES
+
+    [HttpGet("vehicles")]
+    public async Task<IActionResult> GetVehicles()
+    {
+        if (!await Allowed("fleet.vehicles.manage")) return Forbid();
+
+        var items = await _db.Vehicles
+            .AsNoTracking()
+            .OrderBy(x => x.RegistrationNumber)
+            .Select(x => new
+            {
+                x.Id,
+                x.RegistrationNumber,
+                x.VehicleType,
+                x.CapacityKg,
+                x.CargoLengthCm,
+                x.CargoWidthCm,
+                x.CargoHeightCm,
+                x.Status
+            }).ToListAsync();
+
+        return Ok(items);
+    }
+
+    [HttpPost("vehicles")]
+    public async Task<IActionResult> CreateVehicle(VehicleRequest request)
+    {
+        if (!await Allowed("fleet.vehicles.manage")) return Forbid();
+
+        if (string.IsNullOrWhiteSpace(request.RegistrationNumber) ||
+            string.IsNullOrWhiteSpace(request.VehicleType) ||
+            request.RegistrationNumber.Trim().Length > 30 ||
+            request.VehicleType.Trim().Length > 80 ||
+            request.CapacityKg <= 0 ||
+            !request.CargoLengthCm.HasValue ||
+            !request.CargoWidthCm.HasValue ||
+            !request.CargoHeightCm.HasValue ||
+            request.CargoLengthCm.Value <= 0 ||
+            request.CargoWidthCm.Value <= 0 ||
+            request.CargoHeightCm.Value <= 0)
+            return BadRequest(new { message = "Enter valid vehicle details, positive payload capacity and positive cargo dimensions in centimetres." });
+
+        var registration = request.RegistrationNumber.Trim().ToUpperInvariant();
+
+        if (await _db.Vehicles.AnyAsync(x => x.RegistrationNumber == registration))
+            return Conflict(new { message = "Registration number already exists." });
+
+        var vehicle = new Vehicle
+        {
+            RegistrationNumber = registration,
+            VehicleType = request.VehicleType.Trim(),
+            CapacityKg = request.CapacityKg,
+            CargoLengthCm = request.CargoLengthCm,
+            CargoWidthCm = request.CargoWidthCm,
+            CargoHeightCm = request.CargoHeightCm,
+            Status = "Available"
+        };
+
+        _db.Vehicles.Add(vehicle);
+        await _db.SaveChangesAsync();
+
+        return CreatedAtAction(nameof(GetVehicles), new { },
+            new { vehicle.Id, vehicle.RegistrationNumber, vehicle.Status });
+    }
+
+    [HttpPut("vehicles/{id:long}")]
+    public async Task<IActionResult> UpdateVehicle(long id, VehicleRequest request)
+    {
+        if (!await Allowed("fleet.vehicles.manage")) return Forbid();
+
+        if (string.IsNullOrWhiteSpace(request.RegistrationNumber) ||
+            string.IsNullOrWhiteSpace(request.VehicleType) ||
+            request.RegistrationNumber.Trim().Length > 30 ||
+            request.VehicleType.Trim().Length > 80 ||
+            request.CapacityKg <= 0 ||
+            !request.CargoLengthCm.HasValue ||
+            !request.CargoWidthCm.HasValue ||
+            !request.CargoHeightCm.HasValue ||
+            request.CargoLengthCm.Value <= 0 ||
+            request.CargoWidthCm.Value <= 0 ||
+            request.CargoHeightCm.Value <= 0)
+        {
+            return BadRequest(new { message = "Enter valid vehicle details, positive payload capacity and positive cargo dimensions in centimetres." });
+        }
+
+        var vehicle = await _db.Vehicles.FirstOrDefaultAsync(x => x.Id == id);
+        if (vehicle == null) return NotFound();
+
+        var registration = request.RegistrationNumber.Trim().ToUpperInvariant();
+
+        if (await _db.Vehicles.AnyAsync(x =>
+            x.Id != id && x.RegistrationNumber == registration))
+        {
+            return Conflict(new { message = "Registration number already exists." });
+        }
+
+        vehicle.RegistrationNumber = registration;
+        vehicle.VehicleType = request.VehicleType.Trim();
+        vehicle.CapacityKg = request.CapacityKg;
+        vehicle.CargoLengthCm = request.CargoLengthCm.Value;
+        vehicle.CargoWidthCm = request.CargoWidthCm.Value;
+        vehicle.CargoHeightCm = request.CargoHeightCm.Value;
+
+        await _db.SaveChangesAsync();
+
+        return Ok(new
+        {
+            vehicle.Id,
+            vehicle.RegistrationNumber,
+            vehicle.VehicleType,
+            vehicle.CapacityKg,
+            vehicle.CargoLengthCm,
+            vehicle.CargoWidthCm,
+            vehicle.CargoHeightCm,
+            vehicle.Status
+        });
+    }
+
+    [HttpPatch("vehicles/{id:long}/status")]
+    public async Task<IActionResult> UpdateVehicleStatus(long id, StatusRequest request)
+    {
+        if (!await Allowed("fleet.vehicles.manage")) return Forbid();
+
+        if (request.Status is not ("Available" or "Maintenance" or "Inactive"))
+            return BadRequest(new { message = "Status must be Available, Maintenance or Inactive." });
+
+        var vehicle = await _db.Vehicles.FirstOrDefaultAsync(x => x.Id == id);
+        if (vehicle == null) return NotFound();
+
+        var active = await _db.ShipmentAssignments.AnyAsync(
+            x => x.VehicleId == id && x.Status == "Active");
+
+        if (active && request.Status != "Available")
+            return Conflict(new { message = "Release the active assignment before changing vehicle status." });
+
+        vehicle.Status = request.Status;
+        await _db.SaveChangesAsync();
+        return Ok(new { vehicle.Id, vehicle.Status });
+    }
+
+    // DRIVERS
+
+    [HttpGet("drivers")]
+    public async Task<IActionResult> GetDrivers()
+    {
+        if (!await Allowed("fleet.drivers.manage")) return Forbid();
+
+        var items = await _db.Drivers
+            .AsNoTracking()
+            .OrderBy(x => x.FullName)
+            .Select(x => new
+            {
+                x.Id,
+                x.FullName,
+                x.Phone,
+                x.LicenseNumber,
+                x.Status,
+                x.UserId
+            }).ToListAsync();
+
+        return Ok(items);
+    }
+
+    [HttpPost("drivers")]
+    public async Task<IActionResult> CreateDriver(DriverRequest request)
+    {
+        if (!await Allowed("fleet.drivers.manage")) return Forbid();
+
+        if (string.IsNullOrWhiteSpace(request.FullName) ||
+            string.IsNullOrWhiteSpace(request.LicenseNumber) ||
+            request.FullName.Trim().Length > 150 ||
+            request.LicenseNumber.Trim().Length > 60 ||
+            (request.Phone?.Length ?? 0) > 30)
+            return BadRequest(new { message = "Enter valid driver name, license number and phone." });
+
+        var license = request.LicenseNumber.Trim().ToUpperInvariant();
+
+        if (await _db.Drivers.AnyAsync(x => x.LicenseNumber == license))
+            return Conflict(new { message = "License number already exists." });
+
+        var driver = new Driver
+        {
+            FullName = request.FullName.Trim(),
+            Phone = request.Phone?.Trim(),
+            LicenseNumber = license,
+            Status = "Available"
+        };
+
+        _db.Drivers.Add(driver);
+        await _db.SaveChangesAsync();
+
+        return CreatedAtAction(nameof(GetDrivers), new { },
+            new { driver.Id, driver.FullName, driver.Status });
+    }
+
+    [HttpPatch("drivers/{id:long}/status")]
+    public async Task<IActionResult> UpdateDriverStatus(long id, StatusRequest request)
+    {
+        if (!await Allowed("fleet.drivers.manage")) return Forbid();
+
+        if (request.Status is not ("Available" or "OnLeave" or "Inactive"))
+            return BadRequest(new { message = "Status must be Available, OnLeave or Inactive." });
+
+        var driver = await _db.Drivers.FirstOrDefaultAsync(x => x.Id == id);
+        if (driver == null) return NotFound();
+
+        var active = await _db.ShipmentAssignments.AnyAsync(
+            x => x.DriverId == id && x.Status == "Active");
+
+        if (active && request.Status != "Available")
+            return Conflict(new { message = "Release the active assignment before changing driver status." });
+
+        driver.Status = request.Status;
+        await _db.SaveChangesAsync();
+        return Ok(new { driver.Id, driver.Status });
+    }
+
+    // ASSIGNMENTS
+
+    [HttpGet("assignments")]
+    public async Task<IActionResult> GetAssignments()
+    {
+        if (!await Allowed("fleet.assignments.manage")) return Forbid();
+
+        var items = await _db.ShipmentAssignments
+            .AsNoTracking()
+            .Include(x => x.Shipment)
+            .Include(x => x.Driver)
+            .Include(x => x.Vehicle)
+            .OrderByDescending(x => x.AssignedAtUtc)
+            .Select(x => new
+            {
+                x.Id,
+                x.ShipmentId,
+                trackingNumber = x.Shipment.TrackingNumber,
+                driver = x.Driver.FullName,
+                vehicle = x.Vehicle.RegistrationNumber,
+                x.AssignedAtUtc,
+                x.ReleasedAtUtc,
+                x.Status
+            }).ToListAsync();
+
+        return Ok(items);
+    }
+
+    [HttpPost("assignments")]
+    public async Task<IActionResult> Assign(AssignmentRequest request)
+    {
+        if (!await Allowed("fleet.assignments.manage")) return Forbid();
+
+        if (request.ShipmentId <= 0 || request.DriverId <= 0 || request.VehicleId <= 0)
+            return BadRequest(new { message = "Select a shipment, driver and vehicle." });
+
+        await using var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
+
+        var shipment = await _db.Shipments
+            .Include(x => x.Packages)
+            .FirstOrDefaultAsync(x => x.Id == request.ShipmentId);
+
+        if (shipment == null) return NotFound(new { message = "Shipment not found." });
+
+        if (shipment.Status != "Confirmed")
+            return Conflict(new { message = "Only Confirmed bookings can be assigned." });
+
+        var driver = await _db.Drivers.FirstOrDefaultAsync(x => x.Id == request.DriverId);
+        var vehicle = await _db.Vehicles.FirstOrDefaultAsync(x => x.Id == request.VehicleId);
+
+        if (driver == null || vehicle == null)
+            return BadRequest(new { message = "Driver or vehicle not found." });
+
+        if (driver.Status != "Available" || vehicle.Status != "Available")
+            return Conflict(new { message = "Driver and vehicle must both be Available." });
+
+        if (!vehicle.CargoLengthCm.HasValue ||
+            !vehicle.CargoWidthCm.HasValue ||
+            !vehicle.CargoHeightCm.HasValue ||
+            vehicle.CargoLengthCm.Value <= 0 ||
+            vehicle.CargoWidthCm.Value <= 0 ||
+            vehicle.CargoHeightCm.Value <= 0)
+        {
+            return Conflict(new
+            {
+                message = "Vehicle cargo-compartment dimensions are not configured. Update the vehicle before assigning shipments."
+            });
+        }
+
+        var vehicleLength = vehicle.CargoLengthCm.Value;
+        var vehicleWidth = vehicle.CargoWidthCm.Value;
+        var vehicleHeight = vehicle.CargoHeightCm.Value;
+
+        if (shipment.Packages.Count > 0)
+        {
+            foreach (var package in shipment.Packages)
+            {
+                if (package.Quantity <= 0 ||
+                    package.LengthCm <= 0 ||
+                    package.WidthCm <= 0 ||
+                    package.HeightCm <= 0 ||
+                    package.WeightKg < 0)
+                {
+                    return Conflict(new
+                    {
+                        message = $"Package '{package.Description}' has invalid quantity, dimensions or weight. Correct the package details before assignment."
+                    });
+                }
+
+                if (!FitsInsideVehicle(
+                    package.LengthCm,
+                    package.WidthCm,
+                    package.HeightCm,
+                    vehicleLength,
+                    vehicleWidth,
+                    vehicleHeight))
+                {
+                    return Conflict(new
+                    {
+                        message = $"Package '{package.Description}' cannot fit inside vehicle {vehicle.RegistrationNumber}, even after rotation."
+                    });
+                }
+            }
+        }
+        else
+        {
+            if (!shipment.LengthCm.HasValue ||
+                !shipment.WidthCm.HasValue ||
+                !shipment.HeightCm.HasValue ||
+                shipment.LengthCm.Value <= 0 ||
+                shipment.WidthCm.Value <= 0 ||
+                shipment.HeightCm.Value <= 0)
+            {
+                return Conflict(new
+                {
+                    message = "Shipment dimensions are missing. Add valid cargo length, width and height before assignment."
+                });
+            }
+
+            if (!FitsInsideVehicle(
+                shipment.LengthCm.Value,
+                shipment.WidthCm.Value,
+                shipment.HeightCm.Value,
+                vehicleLength,
+                vehicleWidth,
+                vehicleHeight))
+            {
+                return Conflict(new
+                {
+                    message = "Shipment dimensions exceed the selected vehicle's cargo compartment, even after rotation."
+                });
+            }
+        }
+
+        var packageWeight = shipment.Packages.Count > 0
+            ? shipment.Packages.Sum(x => x.WeightKg * x.Quantity)
+            : (decimal?)null;
+
+        var requiredWeight = shipment.TotalWeightKg ?? packageWeight;
+
+        if (!requiredWeight.HasValue || requiredWeight.Value <= 0)
+        {
+            return Conflict(new
+            {
+                message = "Shipment weight is missing. Add a valid total cargo weight before assignment."
+            });
+        }
+
+        if (requiredWeight.Value > vehicle.CapacityKg)
+        {
+            return Conflict(new
+            {
+                message = $"Shipment weight ({requiredWeight.Value} kg) exceeds vehicle payload capacity ({vehicle.CapacityKg} kg)."
+            });
+        }
+
+        var shipmentAssigned = await _db.ShipmentAssignments.AnyAsync(
+            x => x.ShipmentId == request.ShipmentId && x.Status == "Active");
+
+        var driverAssigned = await _db.ShipmentAssignments.AnyAsync(
+            x => x.DriverId == request.DriverId && x.Status == "Active");
+
+        var vehicleAssigned = await _db.ShipmentAssignments.AnyAsync(
+            x => x.VehicleId == request.VehicleId && x.Status == "Active");
+
+        if (shipmentAssigned || driverAssigned || vehicleAssigned)
+            return Conflict(new { message = "Shipment, driver or vehicle already has an active assignment." });
+
+        var assignment = new ShipmentAssignment
+        {
+            ShipmentId = shipment.Id,
+            DriverId = driver.Id,
+            VehicleId = vehicle.Id,
+            AssignedAtUtc = DateTime.UtcNow,
+            Status = "Active"
+        };
+
+        _db.ShipmentAssignments.Add(assignment);
+        shipment.Status = "Assigned";
+
+        _db.AuditLogs.Add(new AuditLog
+        {
+            UserId = UserId(),
+            Action = "SHIPMENT_DRIVER_ASSIGNED",
+            EntityType = "Shipment",
+            EntityId = shipment.Id.ToString(),
+            Details = $"DriverId={driver.Id}; VehicleId={vehicle.Id}",
+            CreatedAtUtc = DateTime.UtcNow
+        });
+
+        await _db.SaveChangesAsync();
+        await tx.CommitAsync();
+
+        return Ok(new
+        {
+            assignment.Id,
+            assignment.ShipmentId,
+            assignment.DriverId,
+            assignment.VehicleId,
+            shipment.Status
+        });
+    }
+}
+
+public sealed class VehicleRequest
+{
+    public string RegistrationNumber { get; set; } = "";
+    public string VehicleType { get; set; } = "";
+    public decimal CapacityKg { get; set; }
+    public decimal? CargoLengthCm { get; set; }
+    public decimal? CargoWidthCm { get; set; }
+    public decimal? CargoHeightCm { get; set; }
+}
+
+public sealed class DriverRequest
+{
+    public string FullName { get; set; } = "";
+    public string? Phone { get; set; }
+    public string LicenseNumber { get; set; } = "";
+}
+
+public sealed class AssignmentRequest
+{
+    public long ShipmentId { get; set; }
+    public long DriverId { get; set; }
+    public long VehicleId { get; set; }
+}
+
+public sealed class StatusRequest
+{
+    public string Status { get; set; } = "";
+}
+
+========== backend\Qubriq.API\Controllers\DeliveryOperationsController.cs ==========
+using System.Security.Claims;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using Qubriq.API.Data;
+
+namespace Qubriq.API.Controllers;
+
+[ApiController]
+[Route("api/operations/deliveries")]
+[Authorize(Roles = "Admin,OperationsDispatcher")]
+public class DeliveryOperationsController : ControllerBase
+{
+    private readonly QubriqDbContext _db;
+
+    public DeliveryOperationsController(QubriqDbContext db)
+    {
+        _db = db;
+    }
+
+    private long? UserId()
+    {
+        var value = User.FindFirst("sub")?.Value
+            ?? User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+
+        return long.TryParse(value, out var id) ? id : null;
+    }
+
+    private async Task<bool> Allowed(string permission)
+    {
+        var id = UserId();
+        if (!id.HasValue) return false;
+
+        if (!await _db.Users.AnyAsync(x => x.Id == id.Value && x.IsActive))
+            return false;
+
+        return await _db.UserRoles
+            .Where(x => x.UserId == id.Value)
+            .Join(
+                _db.RolePermissions,
+                ur => ur.RoleId,
+                rp => rp.RoleId,
+                (_, rp) => rp)
+            .AnyAsync(x =>
+                x.IsAllowed &&
+                x.Permission.Code == permission);
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> GetDeliveries(
+        [FromQuery] string? status = null,
+        [FromQuery] string? search = null)
+    {
+        if (!await Allowed("shipments.read_all"))
+            return Forbid();
+
+        var query =
+            from assignment in _db.ShipmentAssignments.AsNoTracking()
+            join shipment in _db.Shipments.AsNoTracking()
+                on assignment.ShipmentId equals shipment.Id
+            join driver in _db.Drivers.AsNoTracking()
+                on assignment.DriverId equals driver.Id
+            join vehicle in _db.Vehicles.AsNoTracking()
+                on assignment.VehicleId equals vehicle.Id
+            where assignment.Status == "Active"
+            select new
+            {
+                assignment.Id,
+                assignment.ShipmentId,
+                assignment.DriverId,
+                assignment.VehicleId,
+                assignment.AssignedAtUtc,
+                AssignmentStatus = assignment.Status,
+                shipment.TrackingNumber,
+                shipment.Origin,
+                shipment.Destination,
+                ShipmentStatus = shipment.Status,
+                shipment.ExpectedDeliveryUtc,
+                DriverName = driver.FullName,
+                DriverPhone = driver.Phone,
+                VehicleRegistration = vehicle.RegistrationNumber,
+                VehicleType = vehicle.VehicleType
+            };
+
+        var rows = await query
+            .OrderByDescending(x => x.AssignedAtUtc)
+            .ToListAsync();
+
+        if (!string.IsNullOrWhiteSpace(status))
+        {
+            rows = rows
+                .Where(x => string.Equals(
+                    x.ShipmentStatus,
+                    status.Trim(),
+                    StringComparison.OrdinalIgnoreCase))
+                .ToList();
+        }
+
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var term = search.Trim();
+
+            rows = rows.Where(x =>
+                (x.TrackingNumber ?? "").Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                (x.Origin ?? "").Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                (x.Destination ?? "").Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                (x.DriverName ?? "").Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                (x.VehicleRegistration ?? "").Contains(term, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+        }
+
+        return Ok(new
+        {
+            totalActiveAssignments = rows.Count,
+            assigned = rows.Count(x => x.ShipmentStatus == "Assigned"),
+            pickedUp = rows.Count(x => x.ShipmentStatus == "PickedUp"),
+            inTransit = rows.Count(x => x.ShipmentStatus == "InTransit"),
+            deliveries = rows
+        });
+    }
+}
+
+========== frontend\src\routes\AppRoutes.jsx ==========
+import { Routes, Route, Navigate } from "react-router-dom";
+
+import { useAuth } from "../context/AuthContext";
+import { getRoleHome } from "./roleHome";
+import ProtectedRoute from "./ProtectedRoute";
+
+import LandingPage from "../pages/LandingPage";
+import LoginPage from "../pages/LoginPage";
+import SignupPage from "../pages/SignupPage";
+import NotFoundPage from "../pages/NotFoundPage";
+import UnauthorizedPage from "../pages/UnauthorizedPage";
+import CustomerPortalPage from "../pages/CustomerPortalPage";
+import RecipientPortalPage from "../pages/RecipientPortalPage";
+
+import DashboardLayout from "../layouts/DashboardLayout";
+import CommandCenterPage from "../pages/CommandCenterPage";
+import CustomersPage from "../pages/CustomersPage";
+import BookingsPage from "../pages/BookingsPage";
+import ShipmentsPage from "../pages/ShipmentsPage";
+import ShipmentDetailsPage from "../pages/ShipmentDetailsPage";
+import DeliveryOperationsPage from "../pages/DeliveryOperationsPage";
+import FleetPage from "../pages/FleetPage";
+import LoadOptimizationPage from "../pages/LoadOptimizationPage";
+import ModulePage from "../pages/ModulePage";
+
+const internalRoles = ["Admin", "OperationsDispatcher"];
+
+const modules = [
+    { path: "fleet", title: "Fleet & Capacity Planning", description: "Manage vehicles, driver assignments and shipment allocation.", component: FleetPage },
+
+    { path: "compliance", title: "Compliance & E-Way Bill Management", description: "Manage shipment documents, E-Way Bill validity and compliance checks." },
+    { path: "routes", title: "Route & Transportation Planning", description: "Plan trips, compare routes and check delivery feasibility and E-Way Bill validity." },
+    { path: "tracking", title: "Live Tracking", description: "Track active vehicles and shipments in real time." },
+    { path: "predictions", title: "Predictive Intelligence", description: "AI-powered delay, breakdown, exception and demand predictions." },
+    { path: "network", title: "Network Disruption Intelligence", description: "Visualize logistics dependencies and plan disruption recovery actions." },
+    { path: "whatsapp", title: "Qubriq Connect - WhatsApp Agent", description: "Manage WhatsApp integration and customer conversations." },
+    { path: "analytics", title: "Analytics", description: "Analytics workspace." }
+];
+
+function HomeRedirect() {
+    const { isAuthenticated, roles } = useAuth();
+
+    if (!isAuthenticated) return <LandingPage />;
+
+    return <Navigate to={getRoleHome(roles)} replace />;
+}
+
+function AppRoutes() {
+    return (
+        <Routes>
+            <Route path="/" element={<HomeRedirect />} />
+            <Route path="/login" element={<LoginPage />} />
+            <Route path="/signup" element={<SignupPage />} />
+            <Route path="/unauthorized" element={<UnauthorizedPage />} />
+
+            <Route element={<ProtectedRoute allowedRoles={["BookingCustomer"]} />}>
+                <Route path="/customer" element={<CustomerPortalPage />} />
+                <Route path="/customer/bookings" element={<BookingsPage />} />
+                <Route path="/customer/bookings/new" element={<BookingsPage />} />
+            </Route>
+
+            <Route element={<ProtectedRoute allowedRoles={["ShipmentRecipient"]} />}>
+                <Route path="/recipient" element={<RecipientPortalPage />} />
+            </Route>
+
+            <Route element={<ProtectedRoute allowedRoles={internalRoles} />}>
+                <Route path="/app" element={<DashboardLayout />}>
+                    <Route index element={<Navigate to="overview" replace />} />
+                    <Route path="overview" element={<CommandCenterPage />} />
+                    <Route path="bookings" element={<BookingsPage />} />
+                    <Route path="bookings/new" element={<BookingsPage />} />
+                    <Route path="shipments" element={<ShipmentsPage />} />
+                    <Route path="deliveries" element={<DeliveryOperationsPage />} />
+                    <Route path="load-optimization" element={<LoadOptimizationPage />} />
+                    <Route path="shipments/:id" element={<ShipmentDetailsPage />} />
+
+                    <Route element={<ProtectedRoute allowedRoles={["Admin"]} />}>
+                        <Route path="customers" element={<CustomersPage />} />
+                        <Route path="finance" element={<ModulePage title="Finance" description="Finance workspace." />} />
+                        <Route path="settings" element={<ModulePage title="Settings" description="Platform settings." />} />
+                    </Route>
+
+                    {modules.map(module => {
+                        const PageComponent = module.component;
+
+                        return (
+                            <Route
+                                key={module.path}
+                                path={module.path}
+                                element={
+                                    PageComponent
+                                        ? <PageComponent />
+                                        : <ModulePage
+                                            title={module.title}
+                                            description={module.description}
+                                        />
+                                }
+                            />
+                        );
+                    })}
+                </Route>
+            </Route>
+
+            <Route path="/404" element={<NotFoundPage />} />
+            <Route path="*" element={<Navigate to="/404" replace />} />
+        </Routes>
+    );
+}
+
+export default AppRoutes;
+
+
+
+
+
+
+
+========== frontend\src\services\dispatcherService.js ==========
+import { apiRequest } from "./apiClient";
+
+const BASE = "/api/dispatcher";
+
+export const dispatcherService = {
+    getDashboard() {
+        return apiRequest(`${BASE}/dashboard`);
+    },
+
+    getShipments(search = "", status = "All") {
+        const params = new URLSearchParams();
+        if (search.trim()) params.set("search", search.trim());
+        if (status && status !== "All") params.set("status", status);
+
+        const query = params.toString();
+        return apiRequest(`${BASE}/shipments${query ? `?${query}` : ""}`);
+    },
+
+    updateBookingStatus(id, status) {
+        return apiRequest(`${BASE}/bookings/${id}/status`, {
+            method: "PATCH",
+            body: JSON.stringify({ status })
+        });
+    },
+
+    updateShipmentStatus(id, status) {
+        return apiRequest(`${BASE}/shipments/${id}/status`, {
+            method: "PATCH",
+            body: JSON.stringify({ status })
+        });
+    }
+};
+
+========== frontend\src\services\apiClient.js ==========
+const TOKEN_KEY = "qubriq_access_token";
+
+export function getAccessToken() {
+    return sessionStorage.getItem(TOKEN_KEY);
+}
+
+export function setAccessToken(token) {
+    if (token) {
+        sessionStorage.setItem(TOKEN_KEY, token);
+    } else {
+        sessionStorage.removeItem(TOKEN_KEY);
+    }
+}
+
+export async function apiRequest(url, options = {}) {
+    const headers = {
+        ...options.headers
+    };
+
+    if (options.body && !headers["Content-Type"]) {
+        headers["Content-Type"] = "application/json";
+    }
+
+    const token = getAccessToken();
+
+    if (token) {
+        headers.Authorization = `Bearer ${token}`;
+    }
+
+    const response = await fetch(url, {
+        ...options,
+        headers
+    });
+
+    const text = await response.text();
+    let data = null;
+
+    if (text) {
+        try {
+            data = JSON.parse(text);
+        } catch {
+            data = { message: text };
+        }
+    }
+
+    if (!response.ok) {
+        const validationErrors = data?.errors
+            ? Object.values(data.errors).flat().join(" ")
+            : "";
+
+        const error = new Error(
+            data?.message ||
+            validationErrors ||
+            data?.title ||
+            `Request failed: HTTP ${response.status}`
+        );
+
+        error.status = response.status;
+        error.data = data;
+        throw error;
+    }
+
+    return data;
+}
+**********************
+Windows PowerShell transcript end
+End time: 20261126104422
+**********************
