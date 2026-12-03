@@ -9,6 +9,8 @@ import { useAuth } from "../context/AuthContext";
 import { getRoleHome } from "./roleHome";
 import ProtectedRoute from "./ProtectedRoute";
 
+import NetworkIntelligencePage from "../pages/NetworkIntelligencePage";
+
 import LandingPage from "../pages/LandingPage";
 import LoginPage from "../pages/LoginPage";
 import SignupPage from "../pages/SignupPage";
@@ -38,7 +40,7 @@ const modules = [
     { path: "routes", title: "Route & Transportation Planning", description: "Plan trips, compare routes and check delivery feasibility and E-Way Bill validity.", component: RoutesPage },
     { path: "tracking", title: "Live Tracking", description: "Track active vehicles and shipments in real time.", component: LiveTrackingPage },
     { path: "predictions", title: "Predictive Intelligence", description: "AI-powered delay, breakdown, exception and demand predictions.", component: PredictiveIntelligencePage },
-    { path: "network", title: "Network Disruption Intelligence", description: "Visualize logistics dependencies and plan disruption recovery actions." },
+   { path: "network", title: "Network Disruption Intelligence", description: "Visualize logistics dependencies and plan disruption recovery actions.", component: NetworkIntelligencePage },
     //{ path: "whatsapp", title: "Qubriq Connect - WhatsApp Agent", description: "Manage WhatsApp integration and customer conversations." },
     { path: "analytics", title: "Analytics", description: "Analytics workspace." }
 ];

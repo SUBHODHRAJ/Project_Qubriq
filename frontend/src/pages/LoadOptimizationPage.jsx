@@ -40,6 +40,17 @@ function readLocalRunsMap() {
     }
 }
 
+function getAllLocalRuns() {
+    const map = readLocalRunsMap();
+    const all = [];
+    Object.values(map).forEach((list) => {
+        if (Array.isArray(list)) all.push(...list);
+    });
+    return all.sort(
+        (a, b) => new Date(b.createdAtUtc || 0) - new Date(a.createdAtUtc || 0)
+    );
+}
+
 function getLocalRunsForShipment(shipmentId) {
     const map = readLocalRunsMap();
     const list = map[String(shipmentId)];
@@ -148,7 +159,6 @@ function sortPackagesForTransit(packages, trunkOrigin = "", trunkDest = "") {
             const stopIdxB = orderedStops.findIndex(
                 (s) => s.toLowerCase() === normalizeHub(b.destination).toLowerCase()
             );
-            // Reverse stop order (LIFO): final destination loads deepest first
             if (stopIdxA !== -1 && stopIdxB !== -1 && stopIdxA !== stopIdxB) {
                 return stopIdxB - stopIdxA;
             }
@@ -194,6 +204,7 @@ export default function LoadOptimizationPage() {
     const [extraBookingId, setExtraBookingId] = useState("");
     const [bookingPackages, setBookingPackages] = useState([]);
     const [runs, setRuns] = useState([]);
+    const [fleetRuns, setFleetRuns] = useState(() => getAllLocalRuns());
     const [response, setResponse] = useState(null);
     const [runId, setRunId] = useState(null);
     const [loading, setLoading] = useState(true);
@@ -328,7 +339,7 @@ export default function LoadOptimizationPage() {
         );
     }
 
-    async function loadHistoryForShipment(shipmentId) {
+    async function loadHistoryForShipment(shipmentId, autoPreviewLatest = false) {
         setHistoryLoading(true);
         try {
             const apiHistory = await loadOptimizationService
@@ -342,6 +353,24 @@ export default function LoadOptimizationPage() {
                 ...backendRuns
             ];
             setRuns(merged);
+            setFleetRuns(getAllLocalRuns());
+
+            if (autoPreviewLatest && merged.length > 0) {
+                const latest = merged[0];
+                if (latest.snapshot) {
+                    setResponse(latest.snapshot);
+                    setRunId(latest.id);
+                } else if (latest.id) {
+                    const payload = await loadOptimizationService
+                        .getRun(latest.id)
+                        .catch(() => null);
+                    const result = normalizeResult(payload);
+                    if (result) {
+                        setResponse(result);
+                        setRunId(latest.id);
+                    }
+                }
+            }
         } catch (err) {
             setRuns(getLocalRunsForShipment(shipmentId));
             setError(err.message || "Unable to load saved optimization runs.");
@@ -392,6 +421,7 @@ export default function LoadOptimizationPage() {
 
             const list = Array.isArray(data) ? data : [];
             setAssignments(list);
+            setFleetRuns(getAllLocalRuns());
 
             const navState = location.state;
             if (navState?.preselectAssignmentKey && !selectedKey) {
@@ -420,7 +450,7 @@ export default function LoadOptimizationPage() {
                     } else {
                         setBookingPackages([]);
                     }
-                    await loadHistoryForShipment(target.shipmentId);
+                    await loadHistoryForShipment(target.shipmentId, true);
                     return;
                 }
             }
@@ -440,6 +470,26 @@ export default function LoadOptimizationPage() {
                         buildInitialManifestForAssignment(currentItem, map)
                     );
                 }
+            } else if (list.length > 0) {
+                // Auto-select the first assignment that already has a saved run (or the first active assignment)
+                const localRunsMap = readLocalRunsMap();
+                const defaultTarget =
+                    list.find(
+                        (x) =>
+                            Array.isArray(localRunsMap[String(x.shipmentId)]) &&
+                            localRunsMap[String(x.shipmentId)].length > 0
+                    ) || list[0];
+
+                const defaultKey = `${defaultTarget.shipmentId}:${defaultTarget.vehicleId}`;
+                setSelectedKey(defaultKey);
+                if (!defaultTarget.packages?.length) {
+                    setBookingPackages(
+                        buildInitialManifestForAssignment(defaultTarget, map)
+                    );
+                } else {
+                    setBookingPackages([]);
+                }
+                await loadHistoryForShipment(defaultTarget.shipmentId, true);
             }
         } catch (err) {
             setError(err.message || "Unable to load active Fleet assignments.");
@@ -462,6 +512,7 @@ export default function LoadOptimizationPage() {
         setError("");
         if (!key) {
             setBookingPackages([]);
+            setFleetRuns(getAllLocalRuns());
             return;
         }
 
@@ -478,7 +529,22 @@ export default function LoadOptimizationPage() {
             setBookingPackages([]);
         }
 
-        await loadHistoryForShipment(item.shipmentId);
+        await loadHistoryForShipment(item.shipmentId, true);
+    }
+
+    async function openFleetRun(runRecord) {
+        const key = `${runRecord.shipmentId}:${runRecord.vehicleId}`;
+        setSelectedKey(key);
+        const item = assignments.find(
+            (x) => `${x.shipmentId}:${x.vehicleId}` === key
+        );
+        if (item && !item.packages?.length) {
+            setBookingPackages(
+                buildInitialManifestForAssignment(item, bookingsMap)
+            );
+        }
+        await loadHistoryForShipment(runRecord.shipmentId, false);
+        await openRun(runRecord.id);
     }
 
     function addBookingToVehicle(booking) {
@@ -619,7 +685,7 @@ export default function LoadOptimizationPage() {
                         : "Partial loading plan saved. Review unplaced cargo."
                 );
 
-                await loadHistoryForShipment(selected.shipmentId);
+                await loadHistoryForShipment(selected.shipmentId, false);
             } else {
                 const orderedPackages = sortPackagesForTransit(
                     bookingPackages,
@@ -661,7 +727,7 @@ export default function LoadOptimizationPage() {
                         : "Partial 3D loading plan saved. Review unplaced cargo."
                 );
 
-                await loadHistoryForShipment(selected.shipmentId);
+                await loadHistoryForShipment(selected.shipmentId, false);
             }
         } catch (err) {
             if (err.status === 401)
@@ -681,7 +747,9 @@ export default function LoadOptimizationPage() {
         setError("");
         setMessage("");
         try {
-            const localMatch = runs.find((r) => String(r.id) === String(id) && r.snapshot);
+            const localMatch =
+                runs.find((r) => String(r.id) === String(id) && r.snapshot) ||
+                fleetRuns.find((r) => String(r.id) === String(id) && r.snapshot);
             if (localMatch) {
                 setResponse(localMatch.snapshot);
                 setRunId(id);
@@ -812,7 +880,9 @@ export default function LoadOptimizationPage() {
                     </div>
                     <span className="lo-meta-chip">
                         {assignments.length} active assignment
-                        {assignments.length === 1 ? "" : "s"}
+                        {assignments.length === 1 ? "" : "s"} ·{" "}
+                        {fleetRuns.length} saved run
+                        {fleetRuns.length === 1 ? "" : "s"}
                     </span>
                 </div>
 
@@ -827,17 +897,25 @@ export default function LoadOptimizationPage() {
                             <option value="">
                                 {loading
                                     ? "Loading assignments..."
-                                    : "Choose an active shipment assignment..."}
+                                    : "View all fleet saved runs..."}
                             </option>
-                            {assignments.map((x) => (
-                                <option
-                                    key={`${x.shipmentId}:${x.vehicleId}`}
-                                    value={`${x.shipmentId}:${x.vehicleId}`}
-                                >
-                                    {x.trackingNumber} · {x.origin} →{" "}
-                                    {x.destination} · {x.registrationNumber}
-                                </option>
-                            ))}
+                            {assignments.map((x) => {
+                                const runCount = getLocalRunsForShipment(
+                                    x.shipmentId
+                                ).length;
+                                return (
+                                    <option
+                                        key={`${x.shipmentId}:${x.vehicleId}`}
+                                        value={`${x.shipmentId}:${x.vehicleId}`}
+                                    >
+                                        {x.trackingNumber} · {x.origin} →{" "}
+                                        {x.destination} · {x.registrationNumber}
+                                        {runCount > 0
+                                            ? ` (${runCount} saved run${runCount === 1 ? "" : "s"})`
+                                            : ""}
+                                    </option>
+                                );
+                            })}
                         </select>
                     </label>
                 </div>
@@ -891,6 +969,114 @@ export default function LoadOptimizationPage() {
                     </>
                 )}
             </div>
+
+            {/* Fleet-wide Saved Runs Overview when no single vehicle is selected */}
+            {!selected && (
+                <div className="dashboard-card lo-card">
+                    <div className="lo-card-header">
+                        <div className="lo-title-group">
+                            <span className="lo-step-badge">02</span>
+                            <div>
+                                <h2>All Fleet Saved 3D Optimization Runs</h2>
+                                <p>
+                                    Inspect any previously saved multi-stop 3D
+                                    load plan across your fleet.
+                                </p>
+                            </div>
+                        </div>
+                        <span className="lo-meta-chip">
+                            {fleetRuns.length} total saved
+                        </span>
+                    </div>
+
+                    {fleetRuns.length ? (
+                        <div className="activity-table-wrap">
+                            <table className="activity-table lo-table">
+                                <thead>
+                                    <tr>
+                                        <th>Run ID</th>
+                                        <th>Vehicle</th>
+                                        <th>Corridor & Stops</th>
+                                        <th>Bookings</th>
+                                        <th>Placed</th>
+                                        <th>Vol.</th>
+                                        <th>Status</th>
+                                        <th>Action</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {fleetRuns.map((r) => (
+                                        <tr key={r.id}>
+                                            <td>
+                                                <span className="lo-id-tag">
+                                                    #{r.id}
+                                                </span>
+                                            </td>
+                                            <td>
+                                                <strong>
+                                                    {r.registrationNumber || "—"}
+                                                </strong>
+                                            </td>
+                                            <td>
+                                                {r.origin} →{" "}
+                                                {(r.stops || [r.destination]).join(
+                                                    " → "
+                                                )}
+                                            </td>
+                                            <td>
+                                                {(r.bookings || [])
+                                                    .map((b) => b.bookingId)
+                                                    .join(", ") ||
+                                                    r.trackingNumber}
+                                            </td>
+                                            <td>
+                                                {r.placedPackages} /{" "}
+                                                {r.totalPackages}
+                                            </td>
+                                            <td>
+                                                {number(
+                                                    r.volumeUtilizationPercent
+                                                )}
+                                                %
+                                            </td>
+                                            <td>
+                                                <span
+                                                    className={`lo-badge ${
+                                                        r.status === "Feasible"
+                                                            ? "lo-badge-feasible"
+                                                            : "lo-badge-partial"
+                                                    }`}
+                                                >
+                                                    {r.status}
+                                                </span>
+                                            </td>
+                                            <td>
+                                                <button
+                                                    type="button"
+                                                    className="lo-action-btn"
+                                                    onClick={() =>
+                                                        openFleetRun(r)
+                                                    }
+                                                >
+                                                    Open & Inspect
+                                                </button>
+                                            </td>
+                                        </tr>
+                                    ))}
+                                </tbody>
+                            </table>
+                        </div>
+                    ) : (
+                        <div className="dashboard-empty lo-empty-box">
+                            <span>
+                                Select an assignment above and click Run 3D
+                                Cargo Optimization to create your first saved
+                                run.
+                            </span>
+                        </div>
+                    )}
+                </div>
+            )}
 
             {/* Step 02 & 03: Packages & Saved Runs */}
             {selected && (
