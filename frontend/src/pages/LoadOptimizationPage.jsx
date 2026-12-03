@@ -7,7 +7,10 @@ import LoadScene3D from "../components/loadOptimization/LoadScene3D";
 import {
     evaluateCorridorMatch,
     getOrderedCorridorStops,
-    normalizeHub
+    normalizeHub,
+    readConsolidatedAssignments,
+    removeConsolidatedAssignment,
+    saveConsolidatedAssignment
 } from "../utils/corridorMatcher";
 import "../styles/dashboard.css";
 import "../styles/load-optimization.css";
@@ -280,6 +283,51 @@ export default function LoadOptimizationPage() {
         return { sameDestinationBookings: corridorMatches, otherBookings: others };
     }, [allBookings, selected, bookingPackages]);
 
+    function buildInitialManifestForAssignment(target, map) {
+        const basePkg = createPackageFromBooking(
+            1,
+            target,
+            map[target.trackingNumber] || null
+        );
+        const consolidatedMap = readConsolidatedAssignments();
+        const extraIds = Object.values(consolidatedMap)
+            .filter(
+                (entry) =>
+                    entry?.bookingId &&
+                    entry.bookingId !== target.trackingNumber &&
+                    `${entry.shipmentId}:${entry.vehicleId}` ===
+                        `${target.shipmentId}:${target.vehicleId}`
+            )
+            .map((entry) => entry.bookingId);
+
+        const localRuns = getLocalRunsForShipment(target.shipmentId);
+        const latestRunBookingIds = Array.isArray(localRuns[0]?.bookings)
+            ? localRuns[0].bookings
+                  .map((b) => b.bookingId)
+                  .filter((id) => id && id !== target.trackingNumber)
+            : [];
+
+        const combinedExtraIds = Array.from(
+            new Set([...extraIds, ...latestRunBookingIds])
+        );
+
+        if (combinedExtraIds.length === 0) {
+            return [basePkg];
+        }
+
+        const extraPkgs = combinedExtraIds
+            .map((id, idx) =>
+                map[id] ? createPackageFromBooking(idx + 2, target, map[id]) : null
+            )
+            .filter(Boolean);
+
+        return sortPackagesForTransit(
+            [basePkg, ...extraPkgs],
+            target.origin,
+            target.destination
+        );
+    }
+
     async function loadHistoryForShipment(shipmentId) {
         setHistoryLoading(true);
         try {
@@ -353,27 +401,22 @@ export default function LoadOptimizationPage() {
                         navState.preselectAssignmentKey
                 );
                 if (target) {
+                    if (navState.consolidateBookingId) {
+                        saveConsolidatedAssignment(navState.consolidateBookingId, {
+                            shipmentId: target.shipmentId,
+                            vehicleId: target.vehicleId,
+                            registrationNumber: target.registrationNumber,
+                            primaryTrackingNumber: target.trackingNumber,
+                            origin: target.origin,
+                            destination: target.destination
+                        });
+                    }
+
                     setSelectedKey(navState.preselectAssignmentKey);
                     if (!target.packages?.length) {
-                        const basePkg = createPackageFromBooking(
-                            1,
-                            target,
-                            map[target.trackingNumber] || null
+                        setBookingPackages(
+                            buildInitialManifestForAssignment(target, map)
                         );
-                        const extraBooking = navState.consolidateBookingId
-                            ? map[navState.consolidateBookingId]
-                            : null;
-                        const merged = extraBooking
-                            ? sortPackagesForTransit(
-                                  [
-                                      basePkg,
-                                      createPackageFromBooking(2, target, extraBooking)
-                                  ],
-                                  target.origin,
-                                  target.destination
-                              )
-                            : [basePkg];
-                        setBookingPackages(merged);
                     } else {
                         setBookingPackages([]);
                     }
@@ -393,10 +436,9 @@ export default function LoadOptimizationPage() {
                     setResponse(null);
                     setRunId(null);
                 } else if (!currentItem.packages?.length) {
-                    const matchedBooking = map[currentItem.trackingNumber] || null;
-                    setBookingPackages([
-                        createPackageFromBooking(1, currentItem, matchedBooking)
-                    ]);
+                    setBookingPackages(
+                        buildInitialManifestForAssignment(currentItem, map)
+                    );
                 }
             }
         } catch (err) {
@@ -429,8 +471,9 @@ export default function LoadOptimizationPage() {
         if (!item) return;
 
         if (!item.packages?.length) {
-            const matchedBooking = bookingsMap[item.trackingNumber] || null;
-            setBookingPackages([createPackageFromBooking(1, item, matchedBooking)]);
+            setBookingPackages(
+                buildInitialManifestForAssignment(item, bookingsMap)
+            );
         } else {
             setBookingPackages([]);
         }
@@ -438,21 +481,35 @@ export default function LoadOptimizationPage() {
         await loadHistoryForShipment(item.shipmentId);
     }
 
-    function mergeBookingIntoLoad() {
-        if (!extraBookingId) return;
-        const booking = bookingsMap[extraBookingId];
-        if (!booking) return;
+    function addBookingToVehicle(booking) {
+        if (!booking || !selected) return;
+        saveConsolidatedAssignment(booking.bookingId, {
+            shipmentId: selected.shipmentId,
+            vehicleId: selected.vehicleId,
+            registrationNumber: selected.registrationNumber,
+            primaryTrackingNumber: selected.trackingNumber,
+            origin: selected.origin,
+            destination: selected.destination
+        });
 
         setBookingPackages((prev) =>
             sortPackagesForTransit(
                 [
                     ...prev,
-                    createPackageFromBooking(prev.length + 1, selected || {}, booking)
+                    createPackageFromBooking(prev.length + 1, selected, booking)
                 ],
-                selected?.origin || "",
-                selected?.destination || ""
+                selected.origin,
+                selected.destination
             )
         );
+    }
+
+    function mergeBookingIntoLoad() {
+        if (!extraBookingId) return;
+        const booking = bookingsMap[extraBookingId];
+        if (!booking) return;
+
+        addBookingToVehicle(booking);
         setExtraBookingId("");
     }
 
@@ -468,9 +525,14 @@ export default function LoadOptimizationPage() {
     }
 
     function removeBookingPackage(id) {
-        setBookingPackages((prev) =>
-            prev.length > 1 ? prev.filter((pkg) => pkg.id !== id) : prev
-        );
+        setBookingPackages((prev) => {
+            if (prev.length <= 1) return prev;
+            const target = prev.find((pkg) => pkg.id === id);
+            if (target?.packageCode && target.packageCode !== selected?.trackingNumber) {
+                removeConsolidatedAssignment(target.packageCode);
+            }
+            return prev.filter((pkg) => pkg.id !== id);
+        });
     }
 
     function buildLocalRunRecord(result, manifestPackages) {
@@ -480,6 +542,19 @@ export default function LoadOptimizationPage() {
             manifestPackages.map((p) => p.destination),
             selected.destination
         );
+
+        manifestPackages.forEach((p) => {
+            if (p.packageCode && p.packageCode !== selected.trackingNumber) {
+                saveConsolidatedAssignment(p.packageCode, {
+                    shipmentId: selected.shipmentId,
+                    vehicleId: selected.vehicleId,
+                    registrationNumber: selected.registrationNumber,
+                    primaryTrackingNumber: selected.trackingNumber,
+                    origin: selected.origin,
+                    destination: selected.destination
+                });
+            }
+        });
 
         return {
             id: localId,
@@ -869,23 +944,9 @@ export default function LoadOptimizationPage() {
                                                 key={b.bookingId}
                                                 type="button"
                                                 className="lo-match-chip-btn"
-                                                onClick={() => {
-                                                    setBookingPackages((prev) =>
-                                                        sortPackagesForTransit(
-                                                            [
-                                                                ...prev,
-                                                                createPackageFromBooking(
-                                                                    prev.length +
-                                                                        1,
-                                                                    selected,
-                                                                    b
-                                                                )
-                                                            ],
-                                                            selected.origin,
-                                                            selected.destination
-                                                        )
-                                                    );
-                                                }}
+                                                onClick={() =>
+                                                    addBookingToVehicle(b)
+                                                }
                                             >
                                                 + Add {b.bookingId} (
                                                 {b.cargoName} →{" "}

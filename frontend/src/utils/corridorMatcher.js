@@ -13,6 +13,8 @@ const HUB_COORDS = {
     kochi: { name: "Kochi", lat: 9.9312, lng: 76.2673 }
 };
 
+export const CONSOLIDATED_ASSIGNMENTS_KEY = "qubriq_consolidated_assignments";
+
 export function normalizeHub(name) {
     const key = (name || "").trim().toLowerCase();
     return HUB_COORDS[key]?.name || (name || "").trim();
@@ -36,11 +38,6 @@ export function haversineKm(a, b) {
     return Math.round(2 * R * Math.asin(Math.sqrt(h)) * 1.24);
 }
 
-/**
- * Checks whether a candidate booking (pickup -> dropoff) lies along an active
- * vehicle's trunk journey (trunkOrigin -> trunkDestination) without significant detour.
- * Returns { matched: boolean, matchType: "Exact Destination" | "En-Route Corridor", detourKm: number }
- */
 export function evaluateCorridorMatch(trunkOrigin, trunkDest, bookingOrigin, bookingDest) {
     const tOrig = normalizeHub(trunkOrigin);
     const tDest = normalizeHub(trunkDest);
@@ -51,7 +48,6 @@ export function evaluateCorridorMatch(trunkOrigin, trunkDest, bookingOrigin, boo
         return { matched: false, matchType: null, detourKm: Infinity };
     }
 
-    // Same origin + exact same destination
     if (
         tOrig.toLowerCase() === bOrig.toLowerCase() &&
         tDest.toLowerCase() === bDest.toLowerCase()
@@ -73,7 +69,6 @@ export function evaluateCorridorMatch(trunkOrigin, trunkDest, bookingOrigin, boo
     const detourKm = Math.max(0, viaWaypointsKm - directKm);
     const maxAllowedDetour = Math.max(120, Math.round(directKm * 0.25));
 
-    // Must progress forward along the corridor (origin -> pickup -> dropoff -> final dest)
     const forwardProgress =
         haversineKm(cTOrig, cBOrig) <= haversineKm(cTOrig, cBDest) &&
         haversineKm(cTOrig, cBDest) <= directKm + maxAllowedDetour;
@@ -92,9 +87,6 @@ export function evaluateCorridorMatch(trunkOrigin, trunkDest, bookingOrigin, boo
     return { matched: false, matchType: null, detourKm };
 }
 
-/**
- * Returns stops ordered geographically from trunkOrigin -> intermediate stops -> trunkDestination.
- */
 export function getOrderedCorridorStops(trunkOrigin, stopList, trunkDest) {
     const cOrig = getHubCoord(trunkOrigin);
     const finalName = normalizeHub(trunkDest);
@@ -120,4 +112,41 @@ export function getOrderedCorridorStops(trunkOrigin, stopList, trunkDest) {
     );
 
     return [...unique, finalName].filter(Boolean);
+}
+
+export function readConsolidatedAssignments() {
+    try {
+        const raw = window.localStorage.getItem(CONSOLIDATED_ASSIGNMENTS_KEY);
+        const parsed = raw ? JSON.parse(raw) : {};
+        return parsed && typeof parsed === "object" ? parsed : {};
+    } catch {
+        return {};
+    }
+}
+
+export function saveConsolidatedAssignment(bookingId, meta) {
+    if (!bookingId) return readConsolidatedAssignments();
+    try {
+        const map = readConsolidatedAssignments();
+        map[bookingId] = {
+            ...meta,
+            bookingId,
+            consolidatedAtUtc: new Date().toISOString()
+        };
+        window.localStorage.setItem(CONSOLIDATED_ASSIGNMENTS_KEY, JSON.stringify(map));
+        return map;
+    } catch {
+        return readConsolidatedAssignments();
+    }
+}
+
+export function removeConsolidatedAssignment(bookingId) {
+    if (!bookingId) return;
+    try {
+        const map = readConsolidatedAssignments();
+        delete map[bookingId];
+        window.localStorage.setItem(CONSOLIDATED_ASSIGNMENTS_KEY, JSON.stringify(map));
+    } catch {
+        // Ignore storage errors
+    }
 }

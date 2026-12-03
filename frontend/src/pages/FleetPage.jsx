@@ -2,6 +2,11 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { fleetService } from "../services/fleetService";
 import { loadOptimizationService } from "../services/loadOptimizationService";
+import {
+    evaluateCorridorMatch,
+    readConsolidatedAssignments,
+    saveConsolidatedAssignment
+} from "../utils/corridorMatcher";
 import "../styles/dashboard.css";
 import "../styles/dispatcher.css";
 import "../styles/fleet-planning.css";
@@ -21,6 +26,41 @@ const vehicleVolume = vehicle => {
 };
 const statusClass = status => String(status || "").toLowerCase().replace(/[^a-z0-9]+/g, "-");
 
+function readAllConsolidatedForFleet(assignmentsList = []) {
+    const map = { ...readConsolidatedAssignments() };
+    const driverByVehicle = {};
+    assignmentsList.forEach(a => {
+        if (a.vehicle && a.driver) driverByVehicle[a.vehicle] = a.driver;
+    });
+
+    try {
+        const rawRuns = window.localStorage.getItem("qubriq_saved_load_runs");
+        const runsByShipment = rawRuns ? JSON.parse(rawRuns) : {};
+        Object.values(runsByShipment).forEach(runList => {
+            const latest = Array.isArray(runList) ? runList[0] : null;
+            if (!latest?.bookings) return;
+            latest.bookings.forEach(b => {
+                if (b.bookingId && !map[b.bookingId]) {
+                    map[b.bookingId] = {
+                        bookingId: b.bookingId,
+                        shipmentId: latest.shipmentId,
+                        vehicleId: latest.vehicleId,
+                        registrationNumber: latest.registrationNumber,
+                        driverName:
+                            driverByVehicle[latest.registrationNumber] ||
+                            "Assigned Driver",
+                        primaryTrackingNumber: latest.trackingNumber,
+                        consolidatedAtUtc: latest.createdAtUtc
+                    };
+                }
+            });
+        });
+    } catch {
+        // Ignore storage errors
+    }
+    return map;
+}
+
 function FleetPage() {
     const navigate = useNavigate();
     const [vehicles, setVehicles] = useState([]);
@@ -28,6 +68,9 @@ function FleetPage() {
     const [assignments, setAssignments] = useState([]);
     const [activeLoadPlans, setActiveLoadPlans] = useState([]);
     const [shipments, setShipments] = useState([]);
+    const [consolidatedMap, setConsolidatedMap] = useState(() =>
+        readAllConsolidatedForFleet()
+    );
     const [tab, setTab] = useState("overview");
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
@@ -52,7 +95,12 @@ function FleetPage() {
         ]);
         if (results[0].status === "fulfilled") setVehicles(results[0].value || []);
         if (results[1].status === "fulfilled") setDrivers(results[1].value || []);
-        if (results[2].status === "fulfilled") setAssignments(results[2].value || []);
+
+        const loadedAssignments =
+            results[2].status === "fulfilled" ? results[2].value || [] : [];
+        if (results[2].status === "fulfilled") setAssignments(loadedAssignments);
+        setConsolidatedMap(readAllConsolidatedForFleet(loadedAssignments));
+
         if (results[3].status === "fulfilled") setShipments(results[3].value || []);
         if (results[4].status === "fulfilled") setActiveLoadPlans(Array.isArray(results[4].value) ? results[4].value : []);
         const failed = results.slice(0, 4).find(result => result.status === "rejected");
@@ -62,7 +110,14 @@ function FleetPage() {
 
     useEffect(() => { load(); }, [load]);
 
-    const selectedShipment = shipments.find(item => String(item.id) === String(assignmentForm.shipmentId));
+    const unallocatedShipments = useMemo(
+        () => shipments.filter(item => !consolidatedMap[item.trackingNumber]),
+        [shipments, consolidatedMap]
+    );
+
+    const selectedShipment = unallocatedShipments.find(
+        item => String(item.id) === String(assignmentForm.shipmentId)
+    );
     const availableVehicles = vehicles.filter(item => item.status === "Available");
     const availableDrivers = drivers.filter(item => item.status === "Available");
     const eligibleVehicles = selectedShipment?.weightKg != null
@@ -70,17 +125,55 @@ function FleetPage() {
         : availableVehicles;
     const totalPayload = vehicles.reduce((sum, item) => sum + Number(item.capacityKg || 0), 0);
     const totalVolume = vehicles.reduce((sum, item) => sum + (vehicleVolume(item) || 0), 0);
-    const activeAssignments = assignments.filter(item => !["Delivered", "Cancelled", "Completed"].includes(item.status));
+
+    const mergedAssignments = useMemo(() => {
+        const baseList = assignments.map(a => ({ ...a, isConsolidated: false }));
+        const existingTrackings = new Set(baseList.map(a => a.trackingNumber));
+
+        Object.values(consolidatedMap).forEach(entry => {
+            if (!entry?.bookingId || existingTrackings.has(entry.bookingId)) return;
+            baseList.push({
+                id: `cons-${entry.bookingId}`,
+                trackingNumber: entry.bookingId,
+                driver: entry.driverName || "Assigned Driver",
+                vehicle: entry.registrationNumber || "Assigned Vehicle",
+                assignedAtUtc: entry.consolidatedAtUtc,
+                status: `Consolidated (${entry.primaryTrackingNumber})`,
+                isConsolidated: true
+            });
+        });
+
+        return baseList;
+    }, [assignments, consolidatedMap]);
+
+    const activeAssignments = mergedAssignments.filter(
+        item => !["Delivered", "Cancelled", "Completed"].includes(item.status)
+    );
+
+    const driverByVehicleReg = useMemo(() => {
+        const map = {};
+        assignments.forEach(a => {
+            if (a.vehicle && a.driver) map[a.vehicle] = a.driver;
+        });
+        return map;
+    }, [assignments]);
 
     const matchingAssignedVehicles = useMemo(() => {
         if (!selectedShipment) return [];
-        const targetDest = (selectedShipment.destination || selectedShipment.deliveryLocation || "").trim().toLowerCase();
-        if (!targetDest) return [];
-        return activeLoadPlans.filter(plan => {
-            const planDest = (plan.destination || "").trim().toLowerCase();
-            return planDest === targetDest && plan.trackingNumber !== selectedShipment.trackingNumber;
-        });
-    }, [selectedShipment, activeLoadPlans]);
+        const shipOrigin = selectedShipment.origin || selectedShipment.pickupLocation || "";
+        const shipDest = selectedShipment.destination || selectedShipment.deliveryLocation || "";
+        if (!shipDest) return [];
+
+        return activeLoadPlans
+            .filter(plan => plan.trackingNumber !== selectedShipment.trackingNumber)
+            .map(plan => ({
+                plan,
+                driverName: plan.driverName || driverByVehicleReg[plan.registrationNumber] || "Assigned Driver",
+                match: evaluateCorridorMatch(plan.origin, plan.destination, shipOrigin, shipDest)
+            }))
+            .filter(x => x.match.matched)
+            .sort((a, b) => a.match.detourKm - b.match.detourKm);
+    }, [selectedShipment, activeLoadPlans, driverByVehicleReg]);
 
     const filteredVehicles = useMemo(() => vehicles.filter(item => {
         const term = vehicleSearch.trim().toLowerCase();
@@ -162,7 +255,19 @@ function FleetPage() {
         } catch (err) { setError(err.message || "Unable to update status."); }
     }
 
-    function consolidateIntoExistingVehicle(plan, trackingNumber) {
+    function consolidateIntoExistingVehicle(plan, driverName, trackingNumber) {
+        saveConsolidatedAssignment(trackingNumber, {
+            shipmentId: plan.shipmentId,
+            vehicleId: plan.vehicleId,
+            registrationNumber: plan.registrationNumber,
+            driverName,
+            primaryTrackingNumber: plan.trackingNumber,
+            origin: plan.origin,
+            destination: plan.destination
+        });
+        setConsolidatedMap(readAllConsolidatedForFleet(assignments));
+        setAssignmentForm(EMPTY_ASSIGNMENT);
+
         navigate("/app/load-optimization", {
             state: {
                 preselectAssignmentKey: `${plan.shipmentId}:${plan.vehicleId}`,
@@ -175,7 +280,7 @@ function FleetPage() {
         { id: "overview", label: "Overview" },
         { id: "vehicles", label: "Vehicles", count: vehicles.length },
         { id: "drivers", label: "Drivers", count: drivers.length },
-        { id: "assignments", label: "Assignments", count: assignments.length }
+        { id: "assignments", label: "Assignments", count: mergedAssignments.length }
     ];
 
     return (
@@ -347,10 +452,10 @@ function FleetPage() {
                     {tab === "assignments" && (
                         <>
                             <section className="fleet-panel fleet-form-panel">
-                                <div className="fleet-panel-heading"><div><h2>Allocate a shipment</h2><p>Choose a confirmed shipment, an available driver and a vehicle that can carry its recorded payload.</p></div></div>
+                                <div className="fleet-panel-heading"><div><h2>Allocate a shipment</h2><p>Choose a confirmed shipment, an available driver and a vehicle that can carry its recorded payload — or consolidate onto an active corridor run.</p></div></div>
                                 <form onSubmit={submitAssignment} className="fleet-form">
                                     <div className="fleet-form-grid fleet-assignment-form-grid">
-                                        <label>Confirmed shipment<select required value={assignmentForm.shipmentId} onChange={e => setAssignmentForm({ ...assignmentForm, shipmentId: e.target.value })}><option value="">Select shipment</option>{shipments.map(item => <option key={item.id} value={item.id}>{item.trackingNumber} — {item.customer}{item.destination ? ` (${item.destination})` : ""}</option>)}</select></label>
+                                        <label>Confirmed shipment<select required value={assignmentForm.shipmentId} onChange={e => setAssignmentForm({ ...assignmentForm, shipmentId: e.target.value })}><option value="">Select shipment</option>{unallocatedShipments.map(item => <option key={item.id} value={item.id}>{item.trackingNumber} — {item.customer}{item.destination ? ` (${item.origin ? `${item.origin} → ` : ""}${item.destination})` : ""}</option>)}</select></label>
                                         <label>Available driver<select required value={assignmentForm.driverId} onChange={e => setAssignmentForm({ ...assignmentForm, driverId: e.target.value })}><option value="">Select driver</option>{availableDrivers.map(item => <option key={item.id} value={item.id}>{item.fullName}</option>)}</select></label>
                                         <label>Available vehicle<select required value={assignmentForm.vehicleId} onChange={e => setAssignmentForm({ ...assignmentForm, vehicleId: e.target.value })}><option value="">Select vehicle</option>{eligibleVehicles.map(item => <option key={item.id} value={item.id}>{item.registrationNumber} · {item.vehicleType} · {formatNumber(item.capacityKg)} kg</option>)}</select></label>
                                     </div>
@@ -360,7 +465,7 @@ function FleetPage() {
                                                 <strong>Shipment requirements</strong>
                                                 <div>
                                                     <span>Tracking ID<b>{selectedShipment.trackingNumber}</b></span>
-                                                    <span>Destination<b>{selectedShipment.destination || "Not recorded"}</b></span>
+                                                    <span>Corridor<b>{selectedShipment.origin ? `${selectedShipment.origin} → ` : ""}{selectedShipment.destination || "Not recorded"}</b></span>
                                                     <span>Cargo weight<b>{selectedShipment.weightKg == null ? "Not recorded" : `${formatNumber(selectedShipment.weightKg)} kg`}</b></span>
                                                     <span>Dimensions<b>{selectedShipment.lengthCm && selectedShipment.widthCm && selectedShipment.heightCm ? `${selectedShipment.lengthCm} × ${selectedShipment.widthCm} × ${selectedShipment.heightCm} cm` : "Not recorded"}</b></span>
                                                 </div>
@@ -369,22 +474,22 @@ function FleetPage() {
                                             {matchingAssignedVehicles.length > 0 && (
                                                 <div className="fleet-consolidate-banner">
                                                     <div>
-                                                        <strong>Same-Destination Vehicle Already Assigned ({selectedShipment.destination})</strong>
+                                                        <strong>Active Corridor Vehicle Available ({selectedShipment.origin ? `${selectedShipment.origin} → ` : ""}{selectedShipment.destination})</strong>
                                                         <span>
                                                             {availableDrivers.length === 0 || eligibleVehicles.length === 0
-                                                                ? "No standalone drivers/vehicles are free, or you can consolidate this shipment onto an active vehicle already heading to the same destination:"
-                                                                : "An active vehicle is already scheduled for this delivery point. You can add this shipment directly to its 3D load plan:"}
+                                                                ? "All standalone drivers/vehicles are currently allocated, or you can attach this consignment directly to an active driver & vehicle traveling along this route:"
+                                                                : "An assigned driver & vehicle is already operating along this corridor. Attach this consignment directly to that run:"}
                                                         </span>
                                                     </div>
                                                     <div className="fleet-consolidate-actions">
-                                                        {matchingAssignedVehicles.map(plan => (
+                                                        {matchingAssignedVehicles.map(({ plan, driverName, match }) => (
                                                             <button
                                                                 key={`${plan.shipmentId}:${plan.vehicleId}`}
                                                                 type="button"
                                                                 className="fleet-consolidate-btn"
-                                                                onClick={() => consolidateIntoExistingVehicle(plan, selectedShipment.trackingNumber)}
+                                                                onClick={() => consolidateIntoExistingVehicle(plan, driverName, selectedShipment.trackingNumber)}
                                                             >
-                                                                + Consolidate onto {plan.registrationNumber} ({plan.vehicleType || "Vehicle"} · {plan.trackingNumber} · Max {formatNumber(plan.capacityKg)} kg)
+                                                                + Assign to {driverName} · {plan.registrationNumber} ({plan.origin} → {plan.destination} · {match.matchType} · {plan.trackingNumber})
                                                             </button>
                                                         ))}
                                                     </div>
@@ -392,13 +497,13 @@ function FleetPage() {
                                             )}
                                         </>
                                     )}
-                                    <div className="fleet-form-footer"><p>Vehicle suitability should be confirmed against both payload and cargo dimensions before loading.</p><button className="button-primary" disabled={saving || !shipments.length || !availableDrivers.length || !eligibleVehicles.length}>{saving ? "Assigning…" : "Confirm assignment"}</button></div>
+                                    <div className="fleet-form-footer"><p>Vehicle suitability should be confirmed against both payload and cargo dimensions before loading.</p><button className="button-primary" disabled={saving || !unallocatedShipments.length || !availableDrivers.length || !eligibleVehicles.length}>{saving ? "Assigning…" : "Confirm assignment"}</button></div>
                                 </form>
                             </section>
-                            <section className="fleet-panel"><div className="fleet-panel-heading"><div><h2>Assignment history</h2><p>{assignments.length} recorded assignment{assignments.length === 1 ? "" : "s"}</p></div></div>
+                            <section className="fleet-panel"><div className="fleet-panel-heading"><div><h2>Assignment history</h2><p>{mergedAssignments.length} recorded assignment{mergedAssignments.length === 1 ? "" : "s"}</p></div></div>
                                 <div className="fleet-table-wrap"><table className="fleet-table"><thead><tr><th>Shipment</th><th>Driver</th><th>Vehicle</th><th>Assigned date</th><th>Status</th></tr></thead><tbody>
-                                    {assignments.map(item => <tr key={item.id}><td><strong>{item.trackingNumber}</strong></td><td>{item.driver}</td><td>{item.vehicle}</td><td>{item.assignedAtUtc ? new Date(item.assignedAtUtc).toLocaleString() : "—"}</td><td><span className={`fleet-status-pill ${statusClass(item.status)}`}>{item.status}</span></td></tr>)}
-                                    {!assignments.length && <tr><td colSpan="5" className="fleet-empty-cell">No shipment assignments recorded.</td></tr>}
+                                    {mergedAssignments.map(item => <tr key={item.id}><td><strong>{item.trackingNumber}</strong></td><td>{item.driver}</td><td>{item.vehicle}</td><td>{item.assignedAtUtc ? new Date(item.assignedAtUtc).toLocaleString() : "—"}</td><td><span className={`fleet-status-pill ${item.isConsolidated ? "assigned" : statusClass(item.status)}`}>{item.status}</span></td></tr>)}
+                                    {!mergedAssignments.length && <tr><td colSpan="5" className="fleet-empty-cell">No shipment assignments recorded.</td></tr>}
                                 </tbody></table></div>
                             </section>
                         </>
