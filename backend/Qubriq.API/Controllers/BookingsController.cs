@@ -1,4 +1,4 @@
-﻿using System.Security.Claims;
+using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -249,8 +249,35 @@ public class BookingsController : ControllerBase
         };
 
         _db.Shipments.Add(shipment);
-
         await _db.SaveChangesAsync();
+
+        // Automatically create an initial ShipmentPackage record when full dimensions are provided at booking time
+        if (request.LengthCm.HasValue && request.LengthCm.Value > 0 &&
+            request.WidthCm.HasValue && request.WidthCm.Value > 0 &&
+            request.HeightCm.HasValue && request.HeightCm.Value > 0 &&
+            request.PackageCount >= 1 &&
+            request.TotalWeightKg > 0)
+        {
+            var unitWeight = decimal.Round(request.TotalWeightKg / request.PackageCount, 2);
+            if (unitWeight < 0.01m) unitWeight = 0.01m;
+
+            _db.ShipmentPackages.Add(new ShipmentPackage
+            {
+                ShipmentId = shipment.Id,
+                Description = request.CargoName.Trim(),
+                PackageCode = "PKG-001",
+                Category = request.CargoCategory?.Trim(),
+                Quantity = request.PackageCount,
+                LengthCm = request.LengthCm.Value,
+                WidthCm = request.WidthCm.Value,
+                HeightCm = request.HeightCm.Value,
+                WeightKg = unitWeight,
+                IsFragile = request.IsFragile,
+                SpecialHandlingRequirements = request.SpecialHandlingRequirements?.Trim(),
+                CreatedAtUtc = DateTime.UtcNow
+            });
+            await _db.SaveChangesAsync();
+        }
 
         return CreatedAtAction(
             nameof(GetBookings),

@@ -1,4 +1,4 @@
-﻿import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { shipmentOperationsService } from "../services/shipmentOperationsService";
 import "../styles/dashboard.css";
@@ -196,6 +196,23 @@ function ShipmentDetailsPage() {
                                     <p>{event.details || "Operational event recorded."}</p>
                                     <small>{new Date(event.createdAtUtc).toLocaleString()}</small>
                                 </div>
+                            </div>
+                        ))}
+                    </div>
+                )}
+            </article>
+
+            <article className="dashboard-card dispatcher-panel" style={{ marginTop: 16 }}>
+                <h2>Proof of Delivery History</h2>
+                {(!shipment.deliveryProofs || shipment.deliveryProofs.length === 0) ? (
+                    <p>No delivery proofs submitted yet.</p>
+                ) : (
+                    <div style={{ display: "grid", gap: 10 }}>
+                        {shipment.deliveryProofs.map((proof) => (
+                            <div key={proof.id} style={{ padding: 12, background: "#ecfdf3", border: "1px solid #abefc6", borderRadius: 6, fontSize: 13 }}>
+                                <strong>{proof.proofType}</strong> · {new Date(proof.submittedAtUtc).toLocaleString()}
+                                {proof.fileReference && <div>Ref: {proof.fileReference}</div>}
+                                {proof.remarks && <div style={{ color: "#475569" }}>{proof.remarks}</div>}
                             </div>
                         ))}
                     </div>

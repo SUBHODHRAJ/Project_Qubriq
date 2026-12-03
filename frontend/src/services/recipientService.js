@@ -1,4 +1,4 @@
-﻿import { apiRequest } from "./apiClient";
+import { apiRequest } from "./apiClient";
 
 export const recipientService = {
     getShipments() {
@@ -25,6 +25,10 @@ export const recipientService = {
             method: "POST",
             body: JSON.stringify(proof)
         });
+    },
+
+    getProofs(id) {
+        return apiRequest(`/api/recipient/shipments/${id}/proofs`);
     },
 
     confirmReceipt(id) {

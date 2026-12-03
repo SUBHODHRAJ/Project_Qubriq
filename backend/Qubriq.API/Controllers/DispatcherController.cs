@@ -75,14 +75,24 @@ public class DispatcherController : ControllerBase
         var deliveredShipments = await _db.Shipments
             .CountAsync(x => x.Status == "Delivered");
 
+        // Count only vehicles without an active shipment assignment
         var availableVehicles = await _db.Vehicles
-            .CountAsync(x => x.Status == "Available");
+            .CountAsync(v =>
+                v.Status == "Available" &&
+                !_db.ShipmentAssignments.Any(a =>
+                    a.VehicleId == v.Id &&
+                    a.Status == "Active" && a.ReleasedAtUtc == null));
 
+        // Count only drivers without an active shipment assignment
         var availableDrivers = await _db.Drivers
-            .CountAsync(x => x.Status == "Available");
+            .CountAsync(d =>
+                d.Status == "Available" &&
+                !_db.ShipmentAssignments.Any(a =>
+                    a.DriverId == d.Id &&
+                    a.Status == "Active" && a.ReleasedAtUtc == null));
 
         var activeAssignments = await _db.ShipmentAssignments
-            .CountAsync(x => x.Status == "Active");
+            .CountAsync(x => x.Status == "Active" && x.ReleasedAtUtc == null);
 
         return Ok(new
         {
@@ -257,6 +267,46 @@ public class DispatcherController : ControllerBase
         if (shipment == null)
             return NotFound(new { message = "Shipment not found." });
 
+        // Require an approved, feasible loading plan before cargo pickup.
+        if (target == "PickedUp")
+        {
+            var latestRun = await _db.OptimizationRuns
+                .AsNoTracking()
+                .Where(x => x.ShipmentId == shipment.Id)
+                .OrderByDescending(x => x.CreatedAtUtc)
+                .Select(x => new
+                {
+                    x.Id,
+                    x.IsFeasible
+                })
+                .FirstOrDefaultAsync();
+
+            if (latestRun == null)
+                return Conflict(new
+                {
+                    message = "Dispatch blocked: generate a 3D loading optimization plan before pickup."
+                });
+
+            if (!latestRun.IsFeasible)
+                return Conflict(new
+                {
+                    message = "Dispatch blocked: the latest loading plan is not feasible."
+                });
+
+            var latestDecision = await _db.LoadingPlanApprovals
+                .AsNoTracking()
+                .Where(x => x.OptimizationRunId == latestRun.Id)
+                .OrderByDescending(x => x.ReviewedAtUtc)
+                .Select(x => x.Decision)
+                .FirstOrDefaultAsync();
+
+            if (!string.Equals(latestDecision, "Approved", StringComparison.OrdinalIgnoreCase))
+                return Conflict(new
+                {
+                    message = "Dispatch blocked: the latest loading plan must be approved before pickup."
+                });
+        }
+
         var validTransition =
             (shipment.Status == "Assigned" && target == "PickedUp") ||
             (shipment.Status == "PickedUp" && target == "InTransit") ||
@@ -270,6 +320,20 @@ public class DispatcherController : ControllerBase
 
         var previousStatus = shipment.Status;
         shipment.Status = target;
+
+        if (target == "Delivered")
+        {
+            var activeAssignment = await _db.ShipmentAssignments
+                .FirstOrDefaultAsync(a =>
+                    a.ShipmentId == shipment.Id &&
+                    a.Status == "Active");
+
+            if (activeAssignment != null)
+            {
+                activeAssignment.Status = "Completed";
+                activeAssignment.ReleasedAtUtc = DateTime.UtcNow;
+            }
+        }
 
         await _db.SaveChangesAsync();
 
@@ -293,3 +357,4 @@ public sealed class ShipmentStatusRequest
 {
     public string Status { get; set; } = string.Empty;
 }
+

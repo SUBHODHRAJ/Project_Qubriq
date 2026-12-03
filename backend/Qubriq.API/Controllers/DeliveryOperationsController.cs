@@ -1,4 +1,4 @@
-﻿using System.Security.Claims;
+using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -62,7 +62,7 @@ public class DeliveryOperationsController : ControllerBase
                 on assignment.DriverId equals driver.Id
             join vehicle in _db.Vehicles.AsNoTracking()
                 on assignment.VehicleId equals vehicle.Id
-            where assignment.Status == "Active"
+            where assignment.Status == "Active" && assignment.ReleasedAtUtc == null
             select new
             {
                 assignment.Id,

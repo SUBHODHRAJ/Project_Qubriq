@@ -1,4 +1,4 @@
-﻿using System.Data;
+using System.Data;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
@@ -48,6 +48,111 @@ public class AdminUsersController : ControllerBase
             .AnyAsync(x =>
                 x.IsAllowed &&
                 x.Permission.Code == code);
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> GetUsers(
+        [FromQuery] string? role,
+        [FromQuery] bool? isActive,
+        [FromQuery] string? search)
+    {
+        var query = _db.Users
+            .AsNoTracking()
+            .Include(x => x.UserRoles)
+                .ThenInclude(ur => ur.Role)
+            .AsQueryable();
+
+        if (isActive.HasValue)
+            query = query.Where(x => x.IsActive == isActive.Value);
+
+        if (!string.IsNullOrWhiteSpace(role) && !role.Equals("All", StringComparison.OrdinalIgnoreCase))
+            query = query.Where(x => x.UserRoles.Any(ur => ur.Role.Name == role));
+
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var term = search.Trim();
+            query = query.Where(x =>
+                x.FullName.Contains(term) ||
+                x.Email.Contains(term));
+        }
+
+        var users = await query
+            .OrderByDescending(x => x.CreatedAtUtc)
+            .Select(x => new
+            {
+                x.Id,
+                x.FullName,
+                x.Email,
+                x.RecipientType,
+                x.IsActive,
+                x.EmailVerified,
+                x.CreatedAtUtc,
+                roles = x.UserRoles.Select(ur => ur.Role.Name).ToList()
+            })
+            .ToListAsync();
+
+        return Ok(users);
+    }
+
+    public sealed class UserStatusUpdateRequest
+    {
+        public bool IsActive { get; set; }
+    }
+
+    [HttpPatch("{id:long}/status")]
+    public async Task<IActionResult> UpdateUserStatus(
+        long id,
+        [FromBody] UserStatusUpdateRequest request)
+    {
+        var adminId = AdminId();
+        if (!adminId.HasValue) return Forbid();
+
+        if (id == adminId.Value && !request.IsActive)
+            return BadRequest(new { message = "You cannot deactivate your own Admin account." });
+
+        var user = await _db.Users.FirstOrDefaultAsync(x => x.Id == id);
+        if (user == null) return NotFound(new { message = "User not found." });
+
+        user.IsActive = request.IsActive;
+        user.UpdatedAtUtc = DateTime.UtcNow;
+
+        _db.AuditLogs.Add(new AuditLog
+        {
+            UserId = adminId.Value,
+            Action = request.IsActive ? "USER_ACTIVATED" : "USER_DEACTIVATED",
+            EntityType = "User",
+            EntityId = user.Id.ToString(),
+            Details = $"Email={user.Email}; IsActive={request.IsActive}",
+            CreatedAtUtc = DateTime.UtcNow
+        });
+
+        await _db.SaveChangesAsync();
+
+        return Ok(new { user.Id, user.FullName, user.Email, user.IsActive });
+    }
+
+    [HttpGet("audit-logs")]
+    public async Task<IActionResult> GetAuditLogs([FromQuery] int limit = 50)
+    {
+        var take = Math.Clamp(limit, 1, 200);
+
+        var logs = await _db.AuditLogs
+            .AsNoTracking()
+            .OrderByDescending(x => x.CreatedAtUtc)
+            .Take(take)
+            .Select(x => new
+            {
+                x.Id,
+                x.UserId,
+                x.Action,
+                x.EntityType,
+                x.EntityId,
+                x.Details,
+                x.CreatedAtUtc
+            })
+            .ToListAsync();
+
+        return Ok(logs);
     }
 
     [HttpPost("operations-dispatcher")]

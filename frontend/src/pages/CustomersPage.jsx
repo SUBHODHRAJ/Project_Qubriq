@@ -2,6 +2,7 @@ import "../styles/customers.css";
 import "../styles/dashboard.css";
 import { useEffect, useState } from "react";
 import { customerService } from "../services/customerService";
+import { ConfirmDialog, useToast } from "../components/ui";
 
 const emptyForm = {
     companyName: "",
@@ -25,6 +26,8 @@ function CustomersPage() {
     const [formError, setFormError] = useState("");
     const [success, setSuccess] = useState("");
     const [reloadToken, setReloadToken] = useState(0);
+    const [statusTarget, setStatusTarget] = useState(null);
+    const toast = useToast();
 
     useEffect(() => {
         let cancelled = false;
@@ -74,15 +77,14 @@ function handleEdit(customer) {
         setShowForm(true);
     }
 
-    async function handleStatusChange(customer) {
-        const nextStatus = !customer.isActive;
-        const action = nextStatus ? "activate" : "deactivate";
+    function handleStatusChange(customer) {
+        setStatusTarget(customer);
+    }
 
-        if (!window.confirm(
-            `Are you sure you want to ${action} ${customer.companyName}?`
-        )) {
-            return;
-        }
+    async function confirmStatusChange() {
+        if (!statusTarget) return;
+        const customer = statusTarget;
+        const nextStatus = !customer.isActive;
 
         setStatusUpdatingId(customer.id);
         setSuccess("");
@@ -90,14 +92,15 @@ function handleEdit(customer) {
 
         try {
             await customerService.updateStatus(customer.id, nextStatus);
-
-            setSuccess(
-                `Customer ${nextStatus ? "activated" : "deactivated"} successfully.`
-            );
-
+            const msg = `Customer ${nextStatus ? "activated" : "deactivated"} successfully.`;
+            setSuccess(msg);
+            toast.success(msg);
+            setStatusTarget(null);
             setReloadToken((value) => value + 1);
         } catch (err) {
-            setError(`Unable to update customer status: ${err.message}`);
+            const msg = `Unable to update customer status: ${err.message}`;
+            setError(msg);
+            toast.error(msg);
         } finally {
             setStatusUpdatingId(null);
         }
@@ -411,6 +414,16 @@ function handleEdit(customer) {
                     </section>
                 </div>
             )}
+            <ConfirmDialog
+                open={Boolean(statusTarget)}
+                title={statusTarget?.isActive ? "Deactivate Customer" : "Activate Customer"}
+                message={statusTarget ? `Are you sure you want to ${statusTarget.isActive ? "deactivate" : "activate"} ${statusTarget.companyName}?` : ""}
+                confirmLabel={statusTarget?.isActive ? "Deactivate" : "Activate"}
+                variant={statusTarget?.isActive ? "danger" : "primary"}
+                busy={Boolean(statusUpdatingId)}
+                onConfirm={confirmStatusChange}
+                onCancel={() => setStatusTarget(null)}
+            />
         </section>
     );
 }
