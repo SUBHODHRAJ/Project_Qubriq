@@ -52,3 +52,8 @@ OpenAPI Spec (Development): `GET /openapi/v1.json`
 - `PATCH /api/recipient/shipments/{id}/status` – `Assigned` -> `PickedUp` -> `InTransit` -> `Delivered` (`DeliveryPersonnel`)
 - `POST /api/recipient/shipments/{id}/proof` & `GET /api/recipient/shipments/{id}/proofs` – Proof of delivery (`DeliveryPersonnel`)
 - `POST /api/recipient/shipments/{id}/confirm-receipt` – Confirm receipt (`FinalRecipient`)
+
+## Fleet Master Additions (`FleetController`)
+- `PATCH /api/fleet/vehicles/{id}/active` — Toggle vehicle `IsActive` (blocks deactivation if active assignment exists)
+- `PUT /api/fleet/drivers/{id}` — Update driver name, phone, licence number, licence expiry date, optional default vehicle, and `IsActive`
+- `PATCH /api/fleet/drivers/{id}/active` — Toggle driver `IsActive` (blocks deactivation if active assignment exists)

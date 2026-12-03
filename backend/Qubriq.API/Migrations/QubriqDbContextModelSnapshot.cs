@@ -193,10 +193,24 @@ namespace Qubriq.API.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("bigint");
 
+                    b.Property<long?>("AssignedVehicleId")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime(6)");
+
                     b.Property<string>("FullName")
                         .IsRequired()
                         .HasMaxLength(150)
                         .HasColumnType("varchar(150)");
+
+                    b.Property<bool>("IsActive")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("tinyint(1)")
+                        .HasDefaultValue(true);
+
+                    b.Property<DateTime?>("LicenseExpiryDateUtc")
+                        .HasColumnType("datetime(6)");
 
                     b.Property<string>("LicenseNumber")
                         .IsRequired()
@@ -212,10 +226,15 @@ namespace Qubriq.API.Migrations
                         .HasMaxLength(40)
                         .HasColumnType("varchar(40)");
 
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("datetime(6)");
+
                     b.Property<long?>("UserId")
                         .HasColumnType("bigint");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("AssignedVehicleId");
 
                     b.HasIndex("LicenseNumber")
                         .IsUnique();
@@ -1324,6 +1343,25 @@ namespace Qubriq.API.Migrations
                         .HasPrecision(12, 2)
                         .HasColumnType("decimal(12,2)");
 
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<bool>("IsActive")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("tinyint(1)")
+                        .HasDefaultValue(true);
+
+                    b.Property<string>("Manufacturer")
+                        .HasMaxLength(80)
+                        .HasColumnType("varchar(80)");
+
+                    b.Property<int?>("ManufacturingYear")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Model")
+                        .HasMaxLength(80)
+                        .HasColumnType("varchar(80)");
+
                     b.Property<string>("RegistrationNumber")
                         .IsRequired()
                         .HasMaxLength(30)
@@ -1333,6 +1371,9 @@ namespace Qubriq.API.Migrations
                         .IsRequired()
                         .HasMaxLength(40)
                         .HasColumnType("varchar(40)");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("datetime(6)");
 
                     b.Property<string>("VehicleType")
                         .IsRequired()
@@ -1388,10 +1429,17 @@ namespace Qubriq.API.Migrations
 
             modelBuilder.Entity("Qubriq.API.Models.Driver", b =>
                 {
+                    b.HasOne("Qubriq.API.Models.Vehicle", "AssignedVehicle")
+                        .WithMany()
+                        .HasForeignKey("AssignedVehicleId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.HasOne("Qubriq.API.Models.User", "User")
                         .WithOne("Driver")
                         .HasForeignKey("Qubriq.API.Models.Driver", "UserId")
                         .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("AssignedVehicle");
 
                     b.Navigation("User");
                 });

@@ -79,10 +79,19 @@ public class FleetController : ControllerBase
                 x.Id,
                 x.RegistrationNumber,
                 x.VehicleType,
+                x.Manufacturer,
+                x.Model,
+                x.ManufacturingYear,
                 x.CapacityKg,
                 x.CargoLengthCm,
                 x.CargoWidthCm,
                 x.CargoHeightCm,
+                cargoVolumeM3 = x.CargoLengthCm.HasValue && x.CargoWidthCm.HasValue && x.CargoHeightCm.HasValue
+                    ? Math.Round((x.CargoLengthCm.Value * x.CargoWidthCm.Value * x.CargoHeightCm.Value) / 1000000m, 2)
+                    : (decimal?)null,
+                x.IsActive,
+                x.CreatedAtUtc,
+                x.UpdatedAtUtc,
                 Status = _db.ShipmentAssignments.Any(a => a.VehicleId == x.Id && a.Status == "Active" && a.ReleasedAtUtc == null) ? "Assigned" : x.Status
             }).ToListAsync();
 
@@ -116,10 +125,15 @@ public class FleetController : ControllerBase
         {
             RegistrationNumber = registration,
             VehicleType = request.VehicleType.Trim(),
+            Manufacturer = request.Manufacturer?.Trim(),
+            Model = request.Model?.Trim(),
+            ManufacturingYear = request.ManufacturingYear,
             CapacityKg = request.CapacityKg,
             CargoLengthCm = request.CargoLengthCm,
             CargoWidthCm = request.CargoWidthCm,
             CargoHeightCm = request.CargoHeightCm,
+            IsActive = request.IsActive ?? true,
+            CreatedAtUtc = DateTime.UtcNow,
             Status = "Available"
         };
 
@@ -163,10 +177,15 @@ public class FleetController : ControllerBase
 
         vehicle.RegistrationNumber = registration;
         vehicle.VehicleType = request.VehicleType.Trim();
+        vehicle.Manufacturer = request.Manufacturer?.Trim();
+        vehicle.Model = request.Model?.Trim();
+        vehicle.ManufacturingYear = request.ManufacturingYear;
         vehicle.CapacityKg = request.CapacityKg;
         vehicle.CargoLengthCm = request.CargoLengthCm.Value;
         vehicle.CargoWidthCm = request.CargoWidthCm.Value;
         vehicle.CargoHeightCm = request.CargoHeightCm.Value;
+        if (request.IsActive.HasValue) vehicle.IsActive = request.IsActive.Value;
+        vehicle.UpdatedAtUtc = DateTime.UtcNow;
 
         await _db.SaveChangesAsync();
 
@@ -175,10 +194,14 @@ public class FleetController : ControllerBase
             vehicle.Id,
             vehicle.RegistrationNumber,
             vehicle.VehicleType,
+            vehicle.Manufacturer,
+            vehicle.Model,
+            vehicle.ManufacturingYear,
             vehicle.CapacityKg,
             vehicle.CargoLengthCm,
             vehicle.CargoWidthCm,
             vehicle.CargoHeightCm,
+            vehicle.IsActive,
             vehicle.Status
         });
     }
@@ -201,8 +224,38 @@ public class FleetController : ControllerBase
             return Conflict(new { message = "Release the active assignment before changing vehicle status." });
 
         vehicle.Status = request.Status;
+        if (request.Status == "Inactive") vehicle.IsActive = false;
+        else if (request.Status == "Available") vehicle.IsActive = true;
+        vehicle.UpdatedAtUtc = DateTime.UtcNow;
         await _db.SaveChangesAsync();
-        return Ok(new { vehicle.Id, vehicle.Status });
+        return Ok(new { vehicle.Id, vehicle.Status, vehicle.IsActive });
+    }
+
+    [HttpPatch("vehicles/{id:long}/active")]
+    public async Task<IActionResult> UpdateVehicleActive(long id, ActiveToggleRequest request)
+    {
+        if (!await Allowed("fleet.vehicles.manage")) return Forbid();
+
+        var vehicle = await _db.Vehicles.FirstOrDefaultAsync(x => x.Id == id);
+        if (vehicle == null) return NotFound();
+
+        if (!request.IsActive)
+        {
+            var active = await _db.ShipmentAssignments.AnyAsync(
+                x => x.VehicleId == id && x.Status == "Active" && x.ReleasedAtUtc == null);
+            if (active)
+                return Conflict(new { message = "Release the active assignment before deactivating this vehicle." });
+            vehicle.Status = "Inactive";
+        }
+        else if (vehicle.Status == "Inactive")
+        {
+            vehicle.Status = "Available";
+        }
+
+        vehicle.IsActive = request.IsActive;
+        vehicle.UpdatedAtUtc = DateTime.UtcNow;
+        await _db.SaveChangesAsync();
+        return Ok(new { vehicle.Id, vehicle.IsActive, vehicle.Status });
     }
 
     // DRIVERS
@@ -214,6 +267,7 @@ public class FleetController : ControllerBase
 
         var items = await _db.Drivers
             .AsNoTracking()
+            .Include(x => x.AssignedVehicle)
             .OrderBy(x => x.FullName)
             .Select(x => new
             {
@@ -221,6 +275,12 @@ public class FleetController : ControllerBase
                 x.FullName,
                 x.Phone,
                 x.LicenseNumber,
+                x.LicenseExpiryDateUtc,
+                x.AssignedVehicleId,
+                assignedVehicleNumber = x.AssignedVehicle != null ? x.AssignedVehicle.RegistrationNumber : null,
+                x.IsActive,
+                x.CreatedAtUtc,
+                x.UpdatedAtUtc,
                 Status = _db.ShipmentAssignments.Any(a => a.DriverId == x.Id && a.Status == "Active" && a.ReleasedAtUtc == null) ? "Assigned" : x.Status,
                 x.UserId
             }).ToListAsync();
@@ -245,11 +305,21 @@ public class FleetController : ControllerBase
         if (await _db.Drivers.AnyAsync(x => x.LicenseNumber == license))
             return Conflict(new { message = "License number already exists." });
 
+        if (request.AssignedVehicleId.HasValue &&
+            !await _db.Vehicles.AnyAsync(x => x.Id == request.AssignedVehicleId.Value))
+            return BadRequest(new { message = "Selected default vehicle not found." });
+
         var driver = new Driver
         {
             FullName = request.FullName.Trim(),
             Phone = request.Phone?.Trim(),
             LicenseNumber = license,
+            LicenseExpiryDateUtc = request.LicenseExpiryDateUtc.HasValue
+                ? DateTime.SpecifyKind(request.LicenseExpiryDateUtc.Value, DateTimeKind.Utc)
+                : null,
+            AssignedVehicleId = request.AssignedVehicleId,
+            IsActive = request.IsActive ?? true,
+            CreatedAtUtc = DateTime.UtcNow,
             Status = "Available"
         };
 
@@ -258,6 +328,80 @@ public class FleetController : ControllerBase
 
         return CreatedAtAction(nameof(GetDrivers), new { },
             new { driver.Id, driver.FullName, driver.Status });
+    }
+
+    [HttpPut("drivers/{id:long}")]
+    public async Task<IActionResult> UpdateDriver(long id, DriverRequest request)
+    {
+        if (!await Allowed("fleet.drivers.manage")) return Forbid();
+
+        if (string.IsNullOrWhiteSpace(request.FullName) ||
+            string.IsNullOrWhiteSpace(request.LicenseNumber) ||
+            request.FullName.Trim().Length > 150 ||
+            request.LicenseNumber.Trim().Length > 60 ||
+            (request.Phone?.Length ?? 0) > 30)
+            return BadRequest(new { message = "Enter valid driver name, license number and phone." });
+
+        var driver = await _db.Drivers.FirstOrDefaultAsync(x => x.Id == id);
+        if (driver == null) return NotFound();
+
+        var license = request.LicenseNumber.Trim().ToUpperInvariant();
+        if (await _db.Drivers.AnyAsync(x => x.Id != id && x.LicenseNumber == license))
+            return Conflict(new { message = "License number already exists." });
+
+        if (request.AssignedVehicleId.HasValue &&
+            !await _db.Vehicles.AnyAsync(x => x.Id == request.AssignedVehicleId.Value))
+            return BadRequest(new { message = "Selected default vehicle not found." });
+
+        driver.FullName = request.FullName.Trim();
+        driver.Phone = request.Phone?.Trim();
+        driver.LicenseNumber = license;
+        driver.LicenseExpiryDateUtc = request.LicenseExpiryDateUtc.HasValue
+            ? DateTime.SpecifyKind(request.LicenseExpiryDateUtc.Value, DateTimeKind.Utc)
+            : null;
+        driver.AssignedVehicleId = request.AssignedVehicleId;
+        if (request.IsActive.HasValue) driver.IsActive = request.IsActive.Value;
+        driver.UpdatedAtUtc = DateTime.UtcNow;
+
+        await _db.SaveChangesAsync();
+        return Ok(new
+        {
+            driver.Id,
+            driver.FullName,
+            driver.Phone,
+            driver.LicenseNumber,
+            driver.LicenseExpiryDateUtc,
+            driver.AssignedVehicleId,
+            driver.IsActive,
+            driver.Status
+        });
+    }
+
+    [HttpPatch("drivers/{id:long}/active")]
+    public async Task<IActionResult> UpdateDriverActive(long id, ActiveToggleRequest request)
+    {
+        if (!await Allowed("fleet.drivers.manage")) return Forbid();
+
+        var driver = await _db.Drivers.FirstOrDefaultAsync(x => x.Id == id);
+        if (driver == null) return NotFound();
+
+        if (!request.IsActive)
+        {
+            var active = await _db.ShipmentAssignments.AnyAsync(
+                x => x.DriverId == id && x.Status == "Active" && x.ReleasedAtUtc == null);
+            if (active)
+                return Conflict(new { message = "Release the active assignment before deactivating this driver." });
+            driver.Status = "Inactive";
+        }
+        else if (driver.Status == "Inactive")
+        {
+            driver.Status = "Available";
+        }
+
+        driver.IsActive = request.IsActive;
+        driver.UpdatedAtUtc = DateTime.UtcNow;
+        await _db.SaveChangesAsync();
+        return Ok(new { driver.Id, driver.IsActive, driver.Status });
     }
 
     [HttpPatch("drivers/{id:long}/status")]
@@ -278,8 +422,11 @@ public class FleetController : ControllerBase
             return Conflict(new { message = "Release the active assignment before changing driver status." });
 
         driver.Status = request.Status;
+        if (request.Status == "Inactive") driver.IsActive = false;
+        else if (request.Status == "Available") driver.IsActive = true;
+        driver.UpdatedAtUtc = DateTime.UtcNow;
         await _db.SaveChangesAsync();
-        return Ok(new { driver.Id, driver.Status });
+        return Ok(new { driver.Id, driver.Status, driver.IsActive });
     }
 
     // ASSIGNMENTS
@@ -392,6 +539,12 @@ public class FleetController : ControllerBase
         if (driver == null || vehicle == null)
             return BadRequest(new { message = "Driver or vehicle not found." });
 
+        if (!driver.IsActive || !vehicle.IsActive)
+            return Conflict(new { message = "Inactive drivers or vehicles cannot be assigned." });
+
+        if (driver.LicenseExpiryDateUtc.HasValue && driver.LicenseExpiryDateUtc.Value.Date < DateTime.UtcNow.Date)
+            return Conflict(new { message = $"Driver {driver.FullName}'s driving licence has expired. Renew licence before assignment." });
+
         if (driver.Status != "Available" || vehicle.Status != "Available")
             return Conflict(new { message = "Driver and vehicle must both be Available." });
 
@@ -495,6 +648,21 @@ public class FleetController : ControllerBase
             });
         }
 
+        var vehicleVolumeM3 = (vehicleLength * vehicleWidth * vehicleHeight) / 1000000m;
+        var requiredVolumeM3 = shipment.Packages.Count > 0
+            ? shipment.Packages.Sum(x => (x.LengthCm * x.WidthCm * x.HeightCm * x.Quantity) / 1000000m)
+            : (shipment.LengthCm.HasValue && shipment.WidthCm.HasValue && shipment.HeightCm.HasValue
+                ? (shipment.LengthCm.Value * shipment.WidthCm.Value * shipment.HeightCm.Value * Math.Max(1, shipment.PackageCount ?? 1)) / 1000000m
+                : 0m);
+
+        if (requiredVolumeM3 > vehicleVolumeM3)
+        {
+            return Conflict(new
+            {
+                message = $"Cargo volume ({requiredVolumeM3:F2} m³) exceeds vehicle cargo volume ({vehicleVolumeM3:F2} m³)."
+            });
+        }
+
         var shipmentAssigned = await _db.ShipmentAssignments.AnyAsync(
             x => x.ShipmentId == request.ShipmentId && x.Status == "Active" && x.ReleasedAtUtc == null);
 
@@ -547,10 +715,14 @@ public sealed class VehicleRequest
 {
     public string RegistrationNumber { get; set; } = "";
     public string VehicleType { get; set; } = "";
+    public string? Manufacturer { get; set; }
+    public string? Model { get; set; }
+    public int? ManufacturingYear { get; set; }
     public decimal CapacityKg { get; set; }
     public decimal? CargoLengthCm { get; set; }
     public decimal? CargoWidthCm { get; set; }
     public decimal? CargoHeightCm { get; set; }
+    public bool? IsActive { get; set; }
 }
 
 public sealed class DriverRequest
@@ -558,6 +730,14 @@ public sealed class DriverRequest
     public string FullName { get; set; } = "";
     public string? Phone { get; set; }
     public string LicenseNumber { get; set; } = "";
+    public DateTime? LicenseExpiryDateUtc { get; set; }
+    public long? AssignedVehicleId { get; set; }
+    public bool? IsActive { get; set; }
+}
+
+public sealed class ActiveToggleRequest
+{
+    public bool IsActive { get; set; }
 }
 
 public sealed class AssignmentRequest

@@ -1,4 +1,4 @@
-﻿namespace Qubriq.API.Models;
+namespace Qubriq.API.Models;
 
 public class Vehicle
 {
@@ -14,6 +14,13 @@ public class Vehicle
     public decimal? CargoHeightCm { get; set; }
 
     public string Status { get; set; } = "Available";
+
+    public string? Manufacturer { get; set; }
+    public string? Model { get; set; }
+    public int? ManufacturingYear { get; set; }
+    public bool IsActive { get; set; } = true;
+    public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
+    public DateTime? UpdatedAtUtc { get; set; }
 
     public ICollection<ShipmentAssignment> Assignments { get; set; }
         = new List<ShipmentAssignment>();

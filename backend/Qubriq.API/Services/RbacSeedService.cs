@@ -278,36 +278,51 @@ public static class RbacSeedService
         using var scope = services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<QubriqDbContext>();
 
+        var now = DateTime.UtcNow;
         var defaultVehicles = new[]
         {
-            new Vehicle { RegistrationNumber = "TN-01-DM-1001", VehicleType = "Mini Truck", CapacityKg = 1200m, CargoLengthCm = 260m, CargoWidthCm = 160m, CargoHeightCm = 150m, Status = "Available" },
-            new Vehicle { RegistrationNumber = "TN-01-DM-1002", VehicleType = "Light Commercial Vehicle", CapacityKg = 2500m, CargoLengthCm = 320m, CargoWidthCm = 180m, CargoHeightCm = 175m, Status = "Available" },
-            new Vehicle { RegistrationNumber = "TN-01-DM-1003", VehicleType = "Medium Truck", CapacityKg = 5000m, CargoLengthCm = 420m, CargoWidthCm = 210m, CargoHeightCm = 200m, Status = "Available" },
-            new Vehicle { RegistrationNumber = "TN-01-DM-1004", VehicleType = "Heavy Truck", CapacityKg = 12000m, CargoLengthCm = 620m, CargoWidthCm = 240m, CargoHeightCm = 230m, Status = "Available" },
-            new Vehicle { RegistrationNumber = "TN-01-DM-1005", VehicleType = "Pickup Truck", CapacityKg = 1000m, CargoLengthCm = 220m, CargoWidthCm = 150m, CargoHeightCm = 120m, Status = "Available" },
-            new Vehicle { RegistrationNumber = "TN-01-DM-1006", VehicleType = "Container Truck", CapacityKg = 9000m, CargoLengthCm = 580m, CargoWidthCm = 230m, CargoHeightCm = 220m, Status = "Available" }
+            new Vehicle { RegistrationNumber = "TN-01-DM-1001", VehicleType = "Mini Truck", Manufacturer = "Tata Motors", Model = "Ace Gold", ManufacturingYear = 2024, CapacityKg = 1200m, CargoLengthCm = 260m, CargoWidthCm = 160m, CargoHeightCm = 150m, Status = "Available", IsActive = true, CreatedAtUtc = now },
+            new Vehicle { RegistrationNumber = "TN-01-DM-1002", VehicleType = "Light Commercial Vehicle", Manufacturer = "Mahindra", Model = "Bolero Pik-Up", ManufacturingYear = 2024, CapacityKg = 2500m, CargoLengthCm = 320m, CargoWidthCm = 180m, CargoHeightCm = 175m, Status = "Available", IsActive = true, CreatedAtUtc = now },
+            new Vehicle { RegistrationNumber = "TN-01-DM-1003", VehicleType = "Medium Truck", Manufacturer = "Ashok Leyland", Model = "Ecomet 1015", ManufacturingYear = 2023, CapacityKg = 5000m, CargoLengthCm = 420m, CargoWidthCm = 210m, CargoHeightCm = 200m, Status = "Available", IsActive = true, CreatedAtUtc = now },
+            new Vehicle { RegistrationNumber = "TN-01-DM-1004", VehicleType = "Heavy Truck", Manufacturer = "BharatBenz", Model = "2823R", ManufacturingYear = 2023, CapacityKg = 12000m, CargoLengthCm = 620m, CargoWidthCm = 240m, CargoHeightCm = 230m, Status = "Available", IsActive = true, CreatedAtUtc = now },
+            new Vehicle { RegistrationNumber = "TN-01-DM-1005", VehicleType = "Pickup Truck", Manufacturer = "Isuzu", Model = "D-Max S-Cab", ManufacturingYear = 2025, CapacityKg = 1000m, CargoLengthCm = 220m, CargoWidthCm = 150m, CargoHeightCm = 120m, Status = "Available", IsActive = true, CreatedAtUtc = now },
+            new Vehicle { RegistrationNumber = "TN-01-DM-1006", VehicleType = "Container Truck", Manufacturer = "Eicher", Model = "Pro 3019", ManufacturingYear = 2024, CapacityKg = 9000m, CargoLengthCm = 580m, CargoWidthCm = 230m, CargoHeightCm = 220m, Status = "Available", IsActive = true, CreatedAtUtc = now }
         };
 
         foreach (var v in defaultVehicles)
         {
-            if (!await db.Vehicles.AnyAsync(x => x.RegistrationNumber == v.RegistrationNumber))
+            var existing = await db.Vehicles.FirstOrDefaultAsync(x => x.RegistrationNumber == v.RegistrationNumber);
+            if (existing == null)
             {
                 db.Vehicles.Add(v);
+            }
+            else if (string.IsNullOrWhiteSpace(existing.Manufacturer))
+            {
+                existing.Manufacturer = v.Manufacturer;
+                existing.Model = v.Model;
+                existing.ManufacturingYear = v.ManufacturingYear;
+                if (existing.CreatedAtUtc == default) existing.CreatedAtUtc = now;
             }
         }
 
         var defaultDrivers = new[]
         {
-            new Driver { FullName = "Ramu", Phone = "+91-9000000101", LicenseNumber = "TN01-DEMO-2026-001", Status = "Available" },
-            new Driver { FullName = "Somu", Phone = "+91-9000000102", LicenseNumber = "TN01-DEMO-2026-002", Status = "Available" },
-            new Driver { FullName = "Thamu", Phone = "+91-9000000103", LicenseNumber = "TN01-DEMO-2026-003", Status = "Available" }
+            new Driver { FullName = "Ramu", Phone = "+91-9000000101", LicenseNumber = "TN01-DEMO-2026-001", LicenseExpiryDateUtc = new DateTime(2028, 12, 31, 0, 0, 0, DateTimeKind.Utc), Status = "Available", IsActive = true, CreatedAtUtc = now },
+            new Driver { FullName = "Somu", Phone = "+91-9000000102", LicenseNumber = "TN01-DEMO-2026-002", LicenseExpiryDateUtc = new DateTime(2029, 6, 30, 0, 0, 0, DateTimeKind.Utc), Status = "Available", IsActive = true, CreatedAtUtc = now },
+            new Driver { FullName = "Thamu", Phone = "+91-9000000103", LicenseNumber = "TN01-DEMO-2026-003", LicenseExpiryDateUtc = new DateTime(2028, 9, 30, 0, 0, 0, DateTimeKind.Utc), Status = "Available", IsActive = true, CreatedAtUtc = now }
         };
 
         foreach (var d in defaultDrivers)
         {
-            if (!await db.Drivers.AnyAsync(x => x.LicenseNumber == d.LicenseNumber))
+            var existing = await db.Drivers.FirstOrDefaultAsync(x => x.LicenseNumber == d.LicenseNumber);
+            if (existing == null)
             {
                 db.Drivers.Add(d);
+            }
+            else if (!existing.LicenseExpiryDateUtc.HasValue)
+            {
+                existing.LicenseExpiryDateUtc = d.LicenseExpiryDateUtc;
+                if (existing.CreatedAtUtc == default) existing.CreatedAtUtc = now;
             }
         }
 

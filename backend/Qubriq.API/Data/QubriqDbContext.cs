@@ -1,4 +1,4 @@
-﻿using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore;
 using Qubriq.API.Models;
 
 namespace Qubriq.API.Data;
@@ -333,6 +333,15 @@ public class QubriqDbContext : DbContext
                 .HasMaxLength(40)
                 .IsRequired();
 
+            entity.Property(x => x.Manufacturer)
+                .HasMaxLength(80);
+
+            entity.Property(x => x.Model)
+                .HasMaxLength(80);
+
+            entity.Property(x => x.IsActive)
+                .HasDefaultValue(true);
+
             entity.HasIndex(x => x.RegistrationNumber).IsUnique();
         });
 
@@ -521,6 +530,14 @@ public class QubriqDbContext : DbContext
             entity.Property(x => x.Status)
                 .HasMaxLength(40)
                 .IsRequired();
+
+            entity.Property(x => x.IsActive)
+                .HasDefaultValue(true);
+
+            entity.HasOne(x => x.AssignedVehicle)
+                .WithMany()
+                .HasForeignKey(x => x.AssignedVehicleId)
+                .OnDelete(DeleteBehavior.SetNull);
 
             entity.HasIndex(x => x.LicenseNumber).IsUnique();
             entity.HasIndex(x => x.UserId).IsUnique();
