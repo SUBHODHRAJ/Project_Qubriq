@@ -1,4 +1,4 @@
-﻿using System.Security.Claims;
+using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -61,6 +61,7 @@ public class ShipmentOperationsController : ControllerBase
                 x.Destination,
                 x.Status,
                 x.CreatedAtUtc,
+                x.PickupDateUtc,
                 x.ExpectedDeliveryUtc,
                 x.CargoName,
                 x.CargoCategory,
@@ -110,7 +111,45 @@ public class ShipmentOperationsController : ControllerBase
         if (item == null)
             return NotFound(new { message = "Shipment not found." });
 
-        return Ok(item);
+        var proofs = await _db.DeliveryProofs
+            .AsNoTracking()
+            .Where(x => x.ShipmentId == id)
+            .OrderByDescending(x => x.SubmittedAtUtc)
+            .Select(x => new
+            {
+                x.Id,
+                x.ProofType,
+                x.FileReference,
+                x.Remarks,
+                x.SubmittedAtUtc
+            })
+            .ToListAsync();
+
+        return Ok(new
+        {
+            item.Id,
+            item.TrackingNumber,
+            item.customer,
+            item.Origin,
+            item.Destination,
+            item.Status,
+            item.CreatedAtUtc,
+            item.PickupDateUtc,
+            item.ExpectedDeliveryUtc,
+            item.CargoName,
+            item.CargoCategory,
+            item.PackageCount,
+            item.TotalWeightKg,
+            item.LengthCm,
+            item.WidthCm,
+            item.HeightCm,
+            item.IsFragile,
+            item.SpecialHandlingRequirements,
+            item.Priority,
+            item.DeliveryTimeWindow,
+            item.AdditionalInstructions,
+            deliveryProofs = proofs
+        });
     }
 
     [HttpGet("{id:long}/tracking")]

@@ -1,4 +1,4 @@
-﻿using System.Security.Claims;
+using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -133,10 +133,10 @@ public class AnalyticsController : ControllerBase
         var availableVehicles = await _db.Vehicles.CountAsync(x =>
             x.Status == "Available" &&
             !_db.ShipmentAssignments.Any(a =>
-                a.VehicleId == x.Id && a.Status == "Active"));
+                a.VehicleId == x.Id && a.Status == "Active" && a.ReleasedAtUtc == null));
 
         var assignedVehicles = await _db.ShipmentAssignments
-            .Where(x => x.Status == "Active")
+            .Where(x => x.Status == "Active" && x.ReleasedAtUtc == null)
             .Select(x => x.VehicleId)
             .Distinct()
             .CountAsync();
@@ -145,10 +145,10 @@ public class AnalyticsController : ControllerBase
         var availableDrivers = await _db.Drivers.CountAsync(x =>
             x.Status == "Available" &&
             !_db.ShipmentAssignments.Any(a =>
-                a.DriverId == x.Id && a.Status == "Active"));
+                a.DriverId == x.Id && a.Status == "Active" && a.ReleasedAtUtc == null));
 
         var activeAssignments = await _db.ShipmentAssignments
-            .CountAsync(x => x.Status == "Active");
+            .CountAsync(x => x.Status == "Active" && x.ReleasedAtUtc == null);
 
         var routePlans = await _db.RoutePlans
             .AsNoTracking()

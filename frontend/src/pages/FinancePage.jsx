@@ -1,5 +1,6 @@
-﻿import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { financeService } from "../services/financeService";
+import { ConfirmDialog, SearchableSelect, useToast } from "../components/ui";
 import "../styles/dashboard.css";
 import "../styles/settings-workspace.css";
 
@@ -35,6 +36,9 @@ function FinancePage() {
     const [search, setSearch] = useState("");
     const [statusFilter, setStatusFilter] = useState("");
     const [selectedInvoice, setSelectedInvoice] = useState(null);
+    const [confirmAction, setConfirmAction] = useState(null);
+    const [confirmBusy, setConfirmBusy] = useState(false);
+    const toast = useToast();
 
     const [invoiceForm, setInvoiceForm] = useState({
         customerId: "",
@@ -354,14 +358,15 @@ function FinancePage() {
                                                     )}>Issue</button>
                                                 )}
                                                 {invoice.status !== "Cancelled" && invoice.amountPaid === 0 && (
-                                                    <button className="danger" onClick={() => {
-                                                        if (window.confirm("Cancel this invoice?")) {
-                                                            perform(
-                                                                () => financeService.cancelInvoice(invoice.id),
-                                                                "Invoice cancelled."
-                                                            );
-                                                        }
-                                                    }}>Cancel</button>
+                                                    <button className="danger" onClick={() => setConfirmAction({
+                                                        title: "Cancel Invoice",
+                                                        message: `Cancel invoice ${invoice.invoiceNumber}?`,
+                                                        confirmLabel: "Cancel Invoice",
+                                                        run: () => perform(
+                                                            () => financeService.cancelInvoice(invoice.id),
+                                                            "Invoice cancelled."
+                                                        )
+                                                    })}>Cancel</button>
                                                 )}
                                             </div>
                                         </td>
@@ -382,15 +387,18 @@ function FinancePage() {
                     <form className="finance-form" onSubmit={createInvoice}>
                         <label>
                             Customer *
-                            <select required value={invoiceForm.customerId}
-                                onChange={e => setInvoiceForm({ ...invoiceForm, customerId: e.target.value })}>
-                                <option value="">Select customer</option>
-                                {customers.map(customer => (
-                                    <option key={customer.id} value={customer.id}>
-                                        {customer.companyName}
-                                    </option>
-                                ))}
-                            </select>
+                            <SearchableSelect
+                                required
+                                ariaLabel="Select invoice customer"
+                                placeholder="Search customer by name or email..."
+                                value={invoiceForm.customerId}
+                                onChange={(val) => setInvoiceForm({ ...invoiceForm, customerId: val })}
+                                options={customers.map(customer => ({
+                                    value: String(customer.id),
+                                    label: customer.companyName,
+                                    sublabel: customer.email || `ID #${customer.id}`
+                                }))}
+                            />
                         </label>
 
                         <label>
@@ -427,8 +435,13 @@ function FinancePage() {
                                 onChange={e => setInvoiceForm({ ...invoiceForm, notes: e.target.value })} />
                         </label>
 
-                        <div className="finance-form-total">
-                            Invoice Total: {money(Number(invoiceForm.subtotal || 0) + Number(invoiceForm.taxAmount || 0))}
+                        <div className="finance-form-total" style={{ display: "grid", gap: 6, padding: 12, background: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: 6 }}>
+                            <div style={{ fontSize: 12, color: "#475569", fontWeight: 600 }}>INVOICE PREVIEW</div>
+                            <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13 }}>
+                                <span>Subtotal: {money(invoiceForm.subtotal)}</span>
+                                <span>Tax: {money(invoiceForm.taxAmount)}</span>
+                                <strong>Total: {money(Number(invoiceForm.subtotal || 0) + Number(invoiceForm.taxAmount || 0))}</strong>
+                            </div>
                         </div>
 
                         <button className="button-primary" type="submit">Create Draft Invoice</button>
@@ -501,16 +514,18 @@ function FinancePage() {
                                         <td>{payment.status}</td>
                                         <td>
                                             {payment.status === "Recorded" && (
-                                                <button className="finance-link danger" onClick={() => {
-                                                    if (window.confirm("Void this payment?")) {
-                                                        perform(
+                                                <button className="finance-link danger" onClick={() => setConfirmAction({
+                                                    title: "Void Payment",
+                                                    message: `Void this payment of ${money(payment.amount)}?`,
+                                                    confirmLabel: "Void Payment",
+                                                    run: async () => {
+                                                        const ok = await perform(
                                                             () => financeService.voidPayment(payment.id),
                                                             "Payment voided."
-                                                        ).then(ok => {
-                                                            if (ok) openInvoice(selectedInvoice.id);
-                                                        });
+                                                        );
+                                                        if (ok) await openInvoice(selectedInvoice.id);
                                                     }
-                                                }}>Void</button>
+                                                })}>Void</button>
                                             )}
                                         </td>
                                     </tr>
@@ -624,6 +639,27 @@ function FinancePage() {
             <p className="finance-footnote">
                 Financial records are stored in the Qubriq database. Net cash position is calculated from recorded invoice collections minus recorded expenses; it is not an accounting profit figure.
             </p>
+
+            <ConfirmDialog
+                open={Boolean(confirmAction)}
+                title={confirmAction?.title || "Confirm Action"}
+                message={confirmAction?.message || ""}
+                confirmLabel={confirmAction?.confirmLabel || "Confirm"}
+                variant="danger"
+                busy={confirmBusy}
+                onConfirm={async () => {
+                    if (!confirmAction) return;
+                    setConfirmBusy(true);
+                    try {
+                        await confirmAction.run();
+                        toast.success("Action completed.");
+                        setConfirmAction(null);
+                    } finally {
+                        setConfirmBusy(false);
+                    }
+                }}
+                onCancel={() => setConfirmAction(null)}
+            />
         </section>
     );
 }

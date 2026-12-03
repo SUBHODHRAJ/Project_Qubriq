@@ -1,4 +1,6 @@
-﻿using Microsoft.AspNetCore.Authentication.JwtBearer;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Qubriq.API.Data;
@@ -9,7 +11,12 @@ using Qubriq.API.Services.LoadOptimization;
 
 var builder = WebApplication.CreateBuilder(args);
 
-builder.Services.AddControllers();
+builder.Services.AddControllers()
+    .AddJsonOptions(options =>
+    {
+        options.JsonSerializerOptions.Converters.Add(new UtcDateTimeJsonConverter());
+        options.JsonSerializerOptions.Converters.Add(new NullableUtcDateTimeJsonConverter());
+    });
 builder.Services.AddOpenApi();
 
 // ==========================================
@@ -23,6 +30,18 @@ if (string.IsNullOrWhiteSpace(connectionString))
 {
     throw new InvalidOperationException(
         "QubriqDatabase connection string is missing.");
+}
+
+if (builder.Environment.IsEnvironment("Demo") ||
+    string.Equals(Environment.GetEnvironmentVariable("QUBRIQ_DB_MODE"), "Demo", StringComparison.OrdinalIgnoreCase))
+{
+    var demoConn = builder.Configuration.GetConnectionString("QubriqDemoDatabase");
+    connectionString = !string.IsNullOrWhiteSpace(demoConn)
+        ? demoConn
+        : System.Text.RegularExpressions.Regex.Replace(
+            connectionString,
+            @"(?i)Database\s*=\s*qubriq_dev",
+            "Database=qubriq_demo");
 }
 
 builder.Services.AddDbContext<QubriqDbContext>(options =>
@@ -155,7 +174,7 @@ builder.Services.AddCors(options =>
     options.AddPolicy("QubriqFrontend", policy =>
     {
         policy
-            .WithOrigins("http://127.0.0.1:5173")
+            .WithOrigins("http://127.0.0.1:5173", "http://localhost:5173")
             .AllowAnyHeader()
             .AllowAnyMethod();
     });
@@ -167,7 +186,32 @@ builder.Services.AddCors(options =>
 
 var app = builder.Build();
 
-if (app.Environment.IsDevelopment())
+await RbacSeedService.EnsurePermissionsAsync(app.Services);
+var isFreshInit = string.Equals(Environment.GetEnvironmentVariable("QUBRIQ_FRESH_INIT"), "true", StringComparison.OrdinalIgnoreCase);
+var isDemoMode = app.Environment.IsEnvironment("Demo") ||
+    string.Equals(Environment.GetEnvironmentVariable("QUBRIQ_DB_MODE"), "Demo", StringComparison.OrdinalIgnoreCase);
+if (isFreshInit)
+{
+    var adminEmail = app.Configuration["AdminBootstrap:Email"] ?? "admin@qubriq.local";
+    var adminPassword = app.Configuration["AdminBootstrap:Password"]
+        ?? Environment.GetEnvironmentVariable("QUBRIQ_DEMO_PASSWORD");
+    await RbacSeedService.EnsureSingleAdminAsync(app.Services, adminEmail, adminPassword);
+    await RbacSeedService.EnsureDefaultFleetMasterAsync(app.Services);
+}
+else if (isDemoMode)
+{
+    await DemoDataSeedService.SeedAsync(
+        app.Services,
+        Environment.GetEnvironmentVariable("QUBRIQ_DEMO_PASSWORD"));
+}
+else if (app.Environment.IsDevelopment())
+{
+    await RbacSeedService.EnsureDemoAccountsAsync(
+        app.Services,
+        Environment.GetEnvironmentVariable("QUBRIQ_DEMO_PASSWORD"));
+}
+
+if (app.Environment.IsDevelopment() || app.Environment.IsEnvironment("Demo"))
 {
     app.MapOpenApi();
 }
@@ -189,13 +233,14 @@ app.MapGet("/api/database/health",
         try
         {
             await dbContext.Database.OpenConnectionAsync();
+            var activeDbName = dbContext.Database.GetDbConnection().Database;
             await dbContext.Database.CloseConnectionAsync();
 
             return Results.Ok(new
             {
                 database = "MySQL",
                 status = "Connected",
-                databaseName = "qubriq_dev"
+                databaseName = string.IsNullOrWhiteSpace(activeDbName) ? "unknown" : activeDbName
             });
         }
         catch (Exception ex)
@@ -226,5 +271,52 @@ app.MapGet("/", () => Results.Ok(new
 }));
 
 app.Run();
+
+sealed class UtcDateTimeJsonConverter : JsonConverter<DateTime>
+{
+    public override DateTime Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        var value = reader.GetDateTime();
+        return value.Kind == DateTimeKind.Unspecified
+            ? DateTime.SpecifyKind(value, DateTimeKind.Utc)
+            : value.ToUniversalTime();
+    }
+
+    public override void Write(Utf8JsonWriter writer, DateTime value, JsonSerializerOptions options)
+    {
+        var utc = value.Kind == DateTimeKind.Unspecified
+            ? DateTime.SpecifyKind(value, DateTimeKind.Utc)
+            : value.ToUniversalTime();
+        writer.WriteStringValue(utc);
+    }
+}
+
+sealed class NullableUtcDateTimeJsonConverter : JsonConverter<DateTime?>
+{
+    public override DateTime? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        if (reader.TokenType == JsonTokenType.Null)
+            return null;
+
+        var value = reader.GetDateTime();
+        return value.Kind == DateTimeKind.Unspecified
+            ? DateTime.SpecifyKind(value, DateTimeKind.Utc)
+            : value.ToUniversalTime();
+    }
+
+    public override void Write(Utf8JsonWriter writer, DateTime? value, JsonSerializerOptions options)
+    {
+        if (!value.HasValue)
+        {
+            writer.WriteNullValue();
+            return;
+        }
+
+        var utc = value.Value.Kind == DateTimeKind.Unspecified
+            ? DateTime.SpecifyKind(value.Value, DateTimeKind.Utc)
+            : value.Value.ToUniversalTime();
+        writer.WriteStringValue(utc);
+    }
+}
 
 

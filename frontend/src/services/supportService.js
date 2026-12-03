@@ -1,4 +1,4 @@
-﻿import { apiRequest } from "./apiClient";
+import { apiRequest } from "./apiClient";
 
 const BASE = "/api/support/conversations";
 
@@ -7,6 +7,8 @@ export const supportService = {
         apiRequest(`${BASE}?status=${encodeURIComponent(status)}&search=${encodeURIComponent(search)}`),
 
     getById: (id) => apiRequest(`${BASE}/${id}`),
+
+    getStaff: () => apiRequest(`${BASE}/staff`),
 
     create: (data) => apiRequest(BASE, {
         method: "POST",

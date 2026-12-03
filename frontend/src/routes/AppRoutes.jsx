@@ -30,6 +30,9 @@ import NetworkDisruptionsPage from "../pages/NetworkDisruptionsPage";
 import SupportConnectPage from "../pages/SupportConnectPage";
 import ModulePage from "../pages/ModulePage";
 import AdminSettingsPage from "../pages/AdminSettingsPage";
+import AnalyticsPage from "../pages/AnalyticsPage";
+import FinancePage from "../pages/FinancePage";
+import UsersPage from "../pages/UsersPage";
 
 const internalRoles = ["Admin", "OperationsDispatcher"];
 
@@ -38,10 +41,10 @@ const modules = [
 
     { path: "compliance", title: "Compliance & E-Way Bill Management", description: "Manage shipment documents, E-Way Bill validity and compliance checks.", component: CompliancePage },
     { path: "routes", title: "Route & Transportation Planning", description: "Plan trips, compare routes and check delivery feasibility and E-Way Bill validity.", component: RoutePlanningPage },
-    { path: "tracking", title: "Live Tracking", description: "Track active vehicles and shipments in real time.", component: LiveTrackingPage },
-    { path: "predictions", title: "Predictive Intelligence", description: "AI-powered delay, breakdown, exception and demand predictions.", component: PredictiveIntelligencePage },
+    { path: "tracking", title: "Shipment Tracking", description: "Review shipment status and recorded operational tracking events.", component: LiveTrackingPage },
+    { path: "predictions", title: "Predictive Intelligence", description: "Rule-based delivery risk, delay, and schedule indicators.", component: PredictiveIntelligencePage },
     { path: "network", title: "Network Disruption Intelligence", description: "Manage reported logistics incidents and review potentially affected shipments.", component: NetworkDisruptionsPage },
-    { path: "whatsapp", title: "Qubriq Connect - WhatsApp Agent", description: "Manage customer conversations, message drafts and support assignments.", component: SupportConnectPage },
+    { path: "whatsapp", title: "Qubriq Connect", description: "Manage customer support conversations and message drafts.", component: SupportConnectPage },
 ];
 
 function HomeRedirect() {
@@ -80,10 +83,13 @@ function AppRoutes() {
                     <Route path="deliveries" element={<DeliveryOperationsPage />} />
                     <Route path="load-optimization" element={<LoadOptimizationPage />} />
                     <Route path="cargo" element={<CargoManagementPage />} />
+                    <Route path="analytics" element={<AnalyticsPage />} />
                     <Route path="shipments/:id" element={<ShipmentDetailsPage />} />
 
                     <Route element={<ProtectedRoute allowedRoles={["Admin"]} />}>
                         <Route path="customers" element={<CustomersPage />} />
+                        <Route path="finance" element={<FinancePage />} />
+                        <Route path="users" element={<UsersPage />} />
                         <Route path="settings" element={<AdminSettingsPage />} />
                     </Route>
 

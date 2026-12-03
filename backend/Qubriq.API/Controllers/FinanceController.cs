@@ -1,4 +1,5 @@
-﻿using System.Security.Claims;
+using System.Data;
+using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -88,41 +89,65 @@ public class FinanceController : ControllerBase
         return "Issued";
     }
 
-    private static object InvoiceResponse(Invoice invoice, DateTime now)
+    private sealed record PaymentItemDto(
+        long Id,
+        decimal Amount,
+        DateTime PaymentDateUtc,
+        string PaymentMethod,
+        string? ReferenceNumber,
+        string Status);
+
+    private sealed record InvoiceItemDto(
+        long Id,
+        string InvoiceNumber,
+        long CustomerId,
+        string? CustomerName,
+        long? ShipmentId,
+        string? TrackingNumber,
+        DateTime IssueDateUtc,
+        DateTime DueDateUtc,
+        decimal Subtotal,
+        decimal TaxAmount,
+        decimal TotalAmount,
+        decimal AmountPaid,
+        decimal OutstandingAmount,
+        string Status,
+        string? Notes,
+        DateTime CreatedAtUtc,
+        DateTime? UpdatedAtUtc,
+        IEnumerable<PaymentItemDto> Payments);
+
+    private static InvoiceItemDto InvoiceResponse(Invoice invoice, DateTime now)
     {
         var paid = PaidAmount(invoice);
 
-        return new
-        {
+        return new InvoiceItemDto(
             invoice.Id,
             invoice.InvoiceNumber,
             invoice.CustomerId,
-            customerName = invoice.Customer?.CompanyName,
+            invoice.Customer?.CompanyName,
             invoice.ShipmentId,
-            trackingNumber = invoice.Shipment?.TrackingNumber,
+            invoice.Shipment?.TrackingNumber,
             invoice.IssueDateUtc,
             invoice.DueDateUtc,
             invoice.Subtotal,
             invoice.TaxAmount,
             invoice.TotalAmount,
-            amountPaid = paid,
-            outstandingAmount = Math.Max(0, invoice.TotalAmount - paid),
-            status = EffectiveStatus(invoice, now),
+            paid,
+            Math.Max(0, invoice.TotalAmount - paid),
+            EffectiveStatus(invoice, now),
             invoice.Notes,
             invoice.CreatedAtUtc,
             invoice.UpdatedAtUtc,
-            payments = invoice.Payments
+            invoice.Payments
                 .OrderByDescending(x => x.PaymentDateUtc)
-                .Select(x => new
-                {
+                .Select(x => new PaymentItemDto(
                     x.Id,
                     x.Amount,
                     x.PaymentDateUtc,
                     x.PaymentMethod,
                     x.ReferenceNumber,
-                    x.Status
-                })
-        };
+                    x.Status)));
     }
 
     [HttpGet("summary")]
@@ -223,10 +248,10 @@ public class FinanceController : ControllerBase
 
         if (!string.IsNullOrWhiteSpace(status))
         {
-            result = result.Where(x =>
-                string.Equals(
-                    x.GetType().GetProperty("status")?.GetValue(x)?.ToString(),
-                    status,
+            result = result
+                .Where(x => string.Equals(
+                    x.Status,
+                    status.Trim(),
                     StringComparison.OrdinalIgnoreCase))
                 .ToList();
         }
@@ -235,17 +260,11 @@ public class FinanceController : ControllerBase
         {
             var term = search.Trim();
 
-            result = result.Where(x =>
-            {
-                var number = x.GetType().GetProperty("InvoiceNumber")?
-                    .GetValue(x)?.ToString() ?? "";
-
-                var customer = x.GetType().GetProperty("customerName")?
-                    .GetValue(x)?.ToString() ?? "";
-
-                return number.Contains(term, StringComparison.OrdinalIgnoreCase)
-                    || customer.Contains(term, StringComparison.OrdinalIgnoreCase);
-            }).ToList();
+            result = result
+                .Where(x =>
+                    x.InvoiceNumber.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                    (x.CustomerName ?? "").Contains(term, StringComparison.OrdinalIgnoreCase))
+                .ToList();
         }
 
         return Ok(new { items = result, total = result.Count });
@@ -453,6 +472,9 @@ public class FinanceController : ControllerBase
         if (string.IsNullOrWhiteSpace(request.PaymentMethod))
             return BadRequest(new { message = "Payment method is required." });
 
+        await using var transaction = await _db.Database.BeginTransactionAsync(
+            IsolationLevel.Serializable);
+
         var invoice = await _db.Invoices
             .Include(x => x.Payments)
             .FirstOrDefaultAsync(x => x.Id == id);
@@ -489,6 +511,8 @@ public class FinanceController : ControllerBase
             "Payment",
             payment.Id,
             $"Payment {payment.Amount:0.00} recorded for invoice {invoice.InvoiceNumber}.");
+
+        await transaction.CommitAsync();
 
         return Ok(new
         {
@@ -566,6 +590,40 @@ public class FinanceController : ControllerBase
         return Ok(new { items = expenses, total = expenses.Count });
     }
 
+    [HttpGet("expenses/{id:long}")]
+    public async Task<IActionResult> GetExpense(long id)
+    {
+        var denied = await CheckAdminAsync();
+        if (denied != null) return denied;
+
+        var expense = await _db.Expenses
+            .AsNoTracking()
+            .Include(x => x.Shipment)
+            .Include(x => x.Vehicle)
+            .Where(x => x.Id == id)
+            .Select(x => new
+            {
+                x.Id,
+                x.Category,
+                x.Description,
+                x.Amount,
+                x.ExpenseDateUtc,
+                x.Vendor,
+                x.ReferenceNumber,
+                x.Notes,
+                x.ShipmentId,
+                trackingNumber = x.Shipment != null ? x.Shipment.TrackingNumber : null,
+                x.VehicleId,
+                vehicleNumber = x.Vehicle != null ? x.Vehicle.RegistrationNumber : null,
+                x.CreatedAtUtc
+            })
+            .FirstOrDefaultAsync();
+
+        if (expense == null) return NotFound();
+
+        return Ok(expense);
+    }
+
     [HttpPost("expenses")]
     public async Task<IActionResult> CreateExpense(CreateExpenseRequest request)
     {
@@ -610,7 +668,7 @@ public class FinanceController : ControllerBase
             $"Expense {expense.Amount:0.00} recorded: {expense.Description}.");
 
         return CreatedAtAction(
-            nameof(GetExpenses),
+            nameof(GetExpense),
             new { id = expense.Id },
             new { expense.Id, expense.Amount, expense.Category });
     }

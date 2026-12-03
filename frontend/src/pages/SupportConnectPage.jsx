@@ -1,5 +1,9 @@
-﻿import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { MessageSquare } from "lucide-react";
 import { supportService } from "../services/supportService";
+import { bookingService } from "../services/bookingService";
+import { routePlanningService } from "../services/routePlanningService";
+import { SearchableSelect } from "../components/ui";
 import "../styles/dashboard.css";
 import "../styles/support-connect.css";
 
@@ -9,7 +13,8 @@ const EMPTY_FORM = {
     subject: "",
     channel: "Internal",
     customerId: "",
-    shipmentId: ""
+    shipmentId: "",
+    initialMessage: ""
 };
 
 const formatDate = value => {
@@ -43,6 +48,9 @@ function SupportConnectPage() {
     const [form, setForm] = useState(EMPTY_FORM);
     const [reply, setReply] = useState("");
     const [assigneeId, setAssigneeId] = useState("");
+    const [customers, setCustomers] = useState([]);
+    const [shipments, setShipments] = useState([]);
+    const [staff, setStaff] = useState([]);
 
     const loadConversations = useCallback(async () => {
         setLoading(true);
@@ -95,11 +103,81 @@ function SupportConnectPage() {
     }, [loadConversations]);
 
     useEffect(() => {
+        let active = true;
+        Promise.allSettled([
+            bookingService.getCustomers(),
+            routePlanningService.getShipments(),
+            supportService.getStaff()
+        ]).then(([custRes, shipRes, staffRes]) => {
+            if (!active) return;
+            if (custRes.status === "fulfilled" && Array.isArray(custRes.value)) {
+                setCustomers(custRes.value);
+            }
+            if (shipRes.status === "fulfilled" && Array.isArray(shipRes.value)) {
+                setShipments(shipRes.value);
+            }
+            if (staffRes.status === "fulfilled" && Array.isArray(staffRes.value)) {
+                setStaff(staffRes.value);
+            }
+        });
+        return () => { active = false; };
+    }, []);
+
+    useEffect(() => {
         if (selectedId) loadDetail(selectedId);
     }, [selectedId, loadDetail]);
 
+    const customerOptions = useMemo(
+        () => customers.map(c => ({
+            value: String(c.id),
+            label: c.companyName,
+            sublabel: c.contactName || c.email || c.phone || ""
+        })),
+        [customers]
+    );
+
+    const shipmentOptions = useMemo(() => {
+        const selectedCustomer = customers.find(c => String(c.id) === String(form.customerId));
+        const filtered = selectedCustomer
+            ? shipments.filter(s => s.customer === selectedCustomer.companyName)
+            : shipments;
+
+        return filtered.map(s => ({
+            value: String(s.id),
+            label: s.trackingNumber,
+            sublabel: `${s.customer} · ${s.origin} → ${s.destination}`
+        }));
+    }, [shipments, customers, form.customerId]);
+
     function updateForm(field, value) {
         setForm(previous => ({ ...previous, [field]: value }));
+    }
+
+    function handleCustomerSelect(value) {
+        const cust = customers.find(c => String(c.id) === String(value));
+        setForm(previous => {
+            const currentShipment = shipments.find(s => String(s.id) === String(previous.shipmentId));
+            const keepShipment = !cust || (currentShipment && currentShipment.customer === cust.companyName);
+            return {
+                ...previous,
+                customerId: value,
+                shipmentId: keepShipment ? previous.shipmentId : "",
+                contactName: !previous.contactName && cust?.contactName ? cust.contactName : previous.contactName,
+                phoneNumber: !previous.phoneNumber && cust?.phone ? cust.phone : previous.phoneNumber
+            };
+        });
+    }
+
+    function handleShipmentSelect(value) {
+        const ship = shipments.find(s => String(s.id) === String(value));
+        const matchedCustomer = ship ? customers.find(c => c.companyName === ship.customer) : null;
+        setForm(previous => ({
+            ...previous,
+            shipmentId: value,
+            customerId: !previous.customerId && matchedCustomer ? String(matchedCustomer.id) : previous.customerId,
+            contactName: !previous.contactName && matchedCustomer?.contactName ? matchedCustomer.contactName : previous.contactName,
+            phoneNumber: !previous.phoneNumber && matchedCustomer?.phone ? matchedCustomer.phone : previous.phoneNumber
+        }));
     }
 
     async function handleCreate(event) {
@@ -110,15 +188,24 @@ function SupportConnectPage() {
 
         try {
             const payload = {
-                ...form,
+                contactName: form.contactName,
+                phoneNumber: form.phoneNumber,
+                subject: form.subject,
+                channel: form.channel,
                 customerId: form.customerId ? Number(form.customerId) : null,
                 shipmentId: form.shipmentId ? Number(form.shipmentId) : null
             };
 
+            const initialMsg = form.initialMessage.trim();
             const result = await supportService.create(payload);
+            if (result?.id && initialMsg) {
+                await supportService.addDraft(result.id, initialMsg);
+            }
             setForm(EMPTY_FORM);
             setShowCreate(false);
-            setNotice("Conversation created successfully.");
+            setNotice(initialMsg
+                ? "Conversation created and initial draft saved."
+                : "Conversation created successfully.");
             await loadConversations();
 
             if (result?.id) setSelectedId(result.id);
@@ -271,16 +358,39 @@ function SupportConnectPage() {
                             </select>
                         </label>
 
-                        <label>
-                            Customer ID (optional)
-                            <input type="number" min="1" value={form.customerId}
-                                onChange={e => updateForm("customerId", e.target.value)} />
-                        </label>
+                        <div className="support-form-field">
+                            <span>Customer (optional)</span>
+                            <SearchableSelect
+                                options={customerOptions}
+                                value={form.customerId}
+                                onChange={handleCustomerSelect}
+                                placeholder="Search customer..."
+                                emptyLabel="No customers available"
+                                ariaLabel="Select customer"
+                            />
+                        </div>
 
-                        <label>
-                            Shipment ID (optional)
-                            <input type="number" min="1" value={form.shipmentId}
-                                onChange={e => updateForm("shipmentId", e.target.value)} />
+                        <div className="support-form-field">
+                            <span>Shipment (optional)</span>
+                            <SearchableSelect
+                                options={shipmentOptions}
+                                value={form.shipmentId}
+                                onChange={handleShipmentSelect}
+                                placeholder="Search tracking or route..."
+                                emptyLabel="No shipments available"
+                                ariaLabel="Select shipment"
+                            />
+                        </div>
+
+                        <label className="support-form-span">
+                            Initial draft message (optional)
+                            <textarea
+                                rows="2"
+                                maxLength="10000"
+                                placeholder="Draft an opening operational update or support note..."
+                                value={form.initialMessage}
+                                onChange={e => updateForm("initialMessage", e.target.value)}
+                            />
                         </label>
                     </div>
 
@@ -362,9 +472,19 @@ function SupportConnectPage() {
                 <section className="support-conversation-detail">
                     {!selectedId && (
                         <div className="support-detail-placeholder">
-                            <div className="support-placeholder-icon">◉</div>
-                            <h2>Select a conversation</h2>
-                            <p>Choose a conversation from the inbox to view its history and manage replies.</p>
+                            <div className="support-placeholder-icon" aria-hidden="true">
+                                <MessageSquare size={32} />
+                            </div>
+                            <h2>No conversation selected</h2>
+                            <p>Select a conversation from the inbox on the left to inspect its message history, assign staff, or save an internal draft reply.</p>
+                            <button
+                                type="button"
+                                className="qb-btn qb-btn-primary"
+                                style={{ marginTop: 12 }}
+                                onClick={() => setShowCreate(true)}
+                            >
+                                + Start New Conversation
+                            </button>
                         </div>
                     )}
 
@@ -402,15 +522,19 @@ function SupportConnectPage() {
 
                             <div className="support-management-row">
                                 <form onSubmit={handleAssign} className="support-assign-form">
-                                    <label htmlFor="support-assignee">Assign staff user ID</label>
-                                    <input
+                                    <label htmlFor="support-assignee">Assign staff member</label>
+                                    <select
                                         id="support-assignee"
-                                        type="number"
-                                        min="1"
-                                        placeholder="User ID"
                                         value={assigneeId}
                                         onChange={e => setAssigneeId(e.target.value)}
-                                    />
+                                    >
+                                        <option value="">Unassigned</option>
+                                        {staff.map(member => (
+                                            <option key={member.id} value={String(member.id)}>
+                                                {member.fullName} ({member.role})
+                                            </option>
+                                        ))}
+                                    </select>
                                     <button className="support-secondary-button" disabled={saving}>
                                         Assign
                                     </button>
@@ -487,6 +611,33 @@ function SupportConnectPage() {
                         </>
                     )}
                 </section>
+                <aside className="support-inspector">
+                    <h3>Conversation Inspector</h3>
+                    {!selected ? (
+                        <p className="support-empty">Select a conversation to inspect customer, shipment, staff assignment, and status details.</p>
+                    ) : (
+                        <>
+                            <div className="support-inspector-card">
+                                <span>Customer</span>
+                                <strong>{selected.customerName || "Not linked"}</strong>
+                                <span>Contact: {selected.contactName} ({selected.phoneNumber})</span>
+                            </div>
+                            <div className="support-inspector-card">
+                                <span>Shipment</span>
+                                <strong>{selected.trackingNumber || "Not linked"}</strong>
+                                <span>Channel: {selected.channel}</span>
+                            </div>
+                            <div className="support-inspector-card">
+                                <span>Assigned Staff</span>
+                                <strong>{selected.assignedTo || "Unassigned"}</strong>
+                            </div>
+                            <div className="support-inspector-card">
+                                <span>Status</span>
+                                <strong>{selected.status}</strong>
+                            </div>
+                        </>
+                    )}
+                </aside>
             </div>
 
             <div className="support-integration-note">

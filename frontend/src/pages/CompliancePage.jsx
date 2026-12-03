@@ -1,6 +1,7 @@
-﻿import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { complianceService } from "../services/complianceService";
-import { fleetService } from "../services/fleetService";
+import { routePlanningService } from "../services/routePlanningService";
+import { ConfirmDialog, useToast } from "../components/ui";
 import "../styles/dashboard.css";
 import "../styles/compliance.css";
 
@@ -68,6 +69,9 @@ function CompliancePage() {
     const [statusFilter, setStatusFilter] = useState("All");
     const [editingId, setEditingId] = useState(null);
     const [form, setForm] = useState(EMPTY_FORM);
+    const [cancelTarget, setCancelTarget] = useState(null);
+    const [cancelling, setCancelling] = useState(false);
+    const toast = useToast();
 
     const load = useCallback(async () => {
         setLoading(true);
@@ -76,7 +80,7 @@ function CompliancePage() {
         const results = await Promise.allSettled([
             complianceService.getBills(),
             complianceService.getSummary(),
-            fleetService.getShipments()
+            routePlanningService.getShipments()
         ]);
 
         if (results[0].status === "fulfilled") {
@@ -93,7 +97,8 @@ function CompliancePage() {
         }
 
         if (results[2].status === "fulfilled") {
-            setShipments(results[2].value || []);
+            const list = Array.isArray(results[2].value) ? results[2].value : [];
+            setShipments(list.filter(s => !["Delivered", "Cancelled", "Rejected"].includes(s.status)));
         } else {
             setShipments([]);
         }
@@ -125,7 +130,7 @@ function CompliancePage() {
             const matchesStatus =
                 statusFilter === "All" ||
                 (statusFilter === "Expiring Soon" && isExpiring) ||
-                (statusFilter === statusFilter && status === statusFilter);
+                (statusFilter !== "Expiring Soon" && status === statusFilter);
 
             return matchesSearch && matchesStatus;
         });
@@ -223,22 +228,30 @@ function CompliancePage() {
         }
     }
 
-    async function cancelBill(bill) {
-        const confirmed = window.confirm(
-            `Cancel E-Way Bill ${bill.billNumber}? This action cannot be reversed from this screen.`
-        );
+    function cancelBill(bill) {
+        setCancelTarget(bill);
+    }
 
-        if (!confirmed) return;
+    async function confirmCancelBill() {
+        if (!cancelTarget) return;
 
+        setCancelling(true);
         setError("");
         setMessage("");
 
         try {
-            await complianceService.cancelBill(bill.id);
-            setMessage(`E-Way Bill ${bill.billNumber} cancelled.`);
+            await complianceService.cancelBill(cancelTarget.id);
+            const msg = `E-Way Bill ${cancelTarget.billNumber} cancelled.`;
+            setMessage(msg);
+            toast.success(msg);
+            setCancelTarget(null);
             await load();
         } catch (err) {
-            setError(err.message || "Unable to cancel E-Way Bill.");
+            const msg = err.message || "Unable to cancel E-Way Bill.";
+            setError(msg);
+            toast.error(msg);
+        } finally {
+            setCancelling(false);
         }
     }
 
@@ -499,6 +512,16 @@ function CompliancePage() {
                 <strong>Compliance data notice</strong>
                 <p>Qubriq currently manages the E-Way Bill information entered into this platform and calculates expiry status from the recorded validity date. This screen does not verify bills against the government portal.</p>
             </div>
+            <ConfirmDialog
+                open={Boolean(cancelTarget)}
+                title="Cancel E-Way Bill"
+                message={cancelTarget ? `Cancel E-Way Bill ${cancelTarget.billNumber}? This action cannot be reversed from this screen.` : ""}
+                confirmLabel="Cancel E-Way Bill"
+                variant="danger"
+                busy={cancelling}
+                onConfirm={confirmCancelBill}
+                onCancel={() => setCancelTarget(null)}
+            />
         </section>
     );
 }

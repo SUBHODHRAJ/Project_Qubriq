@@ -1,4 +1,4 @@
-﻿import { Link } from "react-router-dom";
+import { Link } from "react-router-dom";
 import React, { useState } from "react";
 import "../styles/landing.css";
 
@@ -19,25 +19,25 @@ const features = [
     },
     {
         icon: "03",
-        tag: "ML RISK SCORING",
+        tag: "RULE-BASED RISK SCORING",
         title: "Predictive Intelligence",
         description:
-            "Identify potential transit delays, weather bottlenecks, and SLA risks before they escalate."
+            "Identify overdue schedules, missing fleet assignments, and route conflicts using rule-based operational analysis."
     },
     {
         icon: "04",
-        tag: "END-TO-END TELEMETRY",
+        tag: "OPERATIONAL AUDIT TRAIL",
         title: "Complete Visibility",
         description:
-            "Monitor live fleet milestones and maintain real-time operational transparency across hubs and recipients."
+            "Track recorded shipment milestones, E-Way Bill validity, and proof-of-delivery history across all four roles."
     }
 ];
 
 const metrics = [
-    { value: "99.4%", label: "On-time SLA tracking" },
-    { value: "+24%", label: "Average fleet cubing gain" },
-    { value: "< 2 min", label: "Automated compliance dispatch" },
-    { value: "24 / 7", label: "Live corridor telemetry" }
+    { value: "4 Roles", label: "Server-enforced RBAC portals" },
+    { value: "3D Bin-Pack", label: "Heuristic cargo optimization" },
+    { value: "E-Way Bill", label: "Validity & distance checks" },
+    { value: "Audit Trail", label: "Recorded milestone history" }
 ];
 
 function LandingPage() {
@@ -49,19 +49,19 @@ function LandingPage() {
             badge: "COMMAND CENTER",
             title: "Orchestrate multi-corridor dispatch with zero blind spots.",
             description:
-                "Assign freight loads, validate GST E-Way Bills before departure, and catch ML-predicted corridor delays before they impact SLAs.",
+                "Assign freight loads, validate E-Way Bills before departure, and catch rule-based schedule risks before they impact SLAs.",
             points: [
-                "Live corridor risk scoring & automated delay alerts",
-                "One-click GST E-Way Bill compliance verification",
-                "Real-time vehicle assignment across regional hubs",
+                "Rule-based corridor risk scoring & overdue alerts",
+                "E-Way Bill compliance & validity verification",
+                "Vehicle & driver assignment across regional hubs",
             ],
             cta: "Open Dispatcher Console",
             previewHeader: "CORRIDOR TR-08 • COIMBATORE → CHENNAI",
             previewStatus: "ON SCHEDULE",
             previewMetrics: [
                 { label: "Active Consignments", value: "6 Cargo Units" },
-                { label: "E-Way Bill Status", value: "Verified • Part-B Active" },
-                { label: "Predicted ETA", value: "18:40 IST (98% Confidence)" },
+                { label: "E-Way Bill Status", value: "Verified • Active" },
+                { label: "Planned Arrival", value: "Manual Route Estimate" },
             ],
         },
         fleet: {
@@ -91,9 +91,9 @@ function LandingPage() {
             description:
                 "Replace manual status calls with live milestone timelines, gate-in notifications, and digital POD verification.",
             points: [
-                "Live map milestones with dynamic ETA updates",
-                "Instant digital Proof of Delivery (e-POD) downloads",
-                "Automated SMS & portal alerts on arrival",
+                "Recorded milestone timeline with expected delivery dates",
+                "Digital Proof of Delivery (POD) submission & history",
+                "Scoped recipient portal for assigned shipments only",
             ],
             cta: "Launch Recipient View",
             previewHeader: "SHIPMENT #QB-8841 • RECIPIENT VIEW",

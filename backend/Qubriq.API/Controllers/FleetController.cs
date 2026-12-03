@@ -1,4 +1,4 @@
-﻿using System.Data;
+using System.Data;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -83,7 +83,7 @@ public class FleetController : ControllerBase
                 x.CargoLengthCm,
                 x.CargoWidthCm,
                 x.CargoHeightCm,
-                Status = _db.ShipmentAssignments.Any(a =>a.VehicleId == x.Id && a.Status == "Active")? "Assigned": x.Status
+                Status = _db.ShipmentAssignments.Any(a => a.VehicleId == x.Id && a.Status == "Active" && a.ReleasedAtUtc == null) ? "Assigned" : x.Status
             }).ToListAsync();
 
         return Ok(items);
@@ -195,7 +195,7 @@ public class FleetController : ControllerBase
         if (vehicle == null) return NotFound();
 
         var active = await _db.ShipmentAssignments.AnyAsync(
-            x => x.VehicleId == id && x.Status == "Active");
+            x => x.VehicleId == id && x.Status == "Active" && x.ReleasedAtUtc == null);
 
         if (active && request.Status != "Available")
             return Conflict(new { message = "Release the active assignment before changing vehicle status." });
@@ -221,7 +221,7 @@ public class FleetController : ControllerBase
                 x.FullName,
                 x.Phone,
                 x.LicenseNumber,
-                Status = _db.ShipmentAssignments.Any(a =>a.DriverId == x.Id && a.Status == "Active") ? "Assigned": x.Status,
+                Status = _db.ShipmentAssignments.Any(a => a.DriverId == x.Id && a.Status == "Active" && a.ReleasedAtUtc == null) ? "Assigned" : x.Status,
                 x.UserId
             }).ToListAsync();
 
@@ -272,7 +272,7 @@ public class FleetController : ControllerBase
         if (driver == null) return NotFound();
 
         var active = await _db.ShipmentAssignments.AnyAsync(
-            x => x.DriverId == id && x.Status == "Active");
+            x => x.DriverId == id && x.Status == "Active" && x.ReleasedAtUtc == null);
 
         if (active && request.Status != "Available")
             return Conflict(new { message = "Release the active assignment before changing driver status." });
@@ -496,13 +496,13 @@ public class FleetController : ControllerBase
         }
 
         var shipmentAssigned = await _db.ShipmentAssignments.AnyAsync(
-            x => x.ShipmentId == request.ShipmentId && x.Status == "Active");
+            x => x.ShipmentId == request.ShipmentId && x.Status == "Active" && x.ReleasedAtUtc == null);
 
         var driverAssigned = await _db.ShipmentAssignments.AnyAsync(
-            x => x.DriverId == request.DriverId && x.Status == "Active");
+            x => x.DriverId == request.DriverId && x.Status == "Active" && x.ReleasedAtUtc == null);
 
         var vehicleAssigned = await _db.ShipmentAssignments.AnyAsync(
-            x => x.VehicleId == request.VehicleId && x.Status == "Active");
+            x => x.VehicleId == request.VehicleId && x.Status == "Active" && x.ReleasedAtUtc == null);
 
         if (shipmentAssigned || driverAssigned || vehicleAssigned)
             return Conflict(new { message = "Shipment, driver or vehicle already has an active assignment." });

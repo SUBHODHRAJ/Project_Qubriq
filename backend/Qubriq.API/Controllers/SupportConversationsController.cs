@@ -1,4 +1,4 @@
-﻿using System.Security.Claims;
+using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -88,6 +88,30 @@ public class SupportConversationsController : ControllerBase
             x.UpdatedAtUtc,
             x.LastMessageAtUtc
         };
+    }
+
+    [HttpGet("staff")]
+    public async Task<IActionResult> GetStaff()
+    {
+        if (!await IsActiveUser())
+            return Forbid();
+
+        var staff = await (
+            from ur in _db.UserRoles
+            join role in _db.Roles on ur.RoleId equals role.Id
+            join user in _db.Users on ur.UserId equals user.Id
+            where user.IsActive && (role.Name == "Admin" || role.Name == "OperationsDispatcher")
+            orderby user.FullName
+            select new
+            {
+                user.Id,
+                user.FullName,
+                user.Email,
+                role = role.Name
+            }
+        ).Distinct().ToListAsync();
+
+        return Ok(staff);
     }
 
     [HttpGet]

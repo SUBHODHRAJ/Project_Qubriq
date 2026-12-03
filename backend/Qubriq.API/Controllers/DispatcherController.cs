@@ -1,4 +1,4 @@
-﻿using System.Security.Claims;
+using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -81,7 +81,7 @@ public class DispatcherController : ControllerBase
                 v.Status == "Available" &&
                 !_db.ShipmentAssignments.Any(a =>
                     a.VehicleId == v.Id &&
-                    a.Status == "Active"));
+                    a.Status == "Active" && a.ReleasedAtUtc == null));
 
         // Count only drivers without an active shipment assignment
         var availableDrivers = await _db.Drivers
@@ -89,10 +89,10 @@ public class DispatcherController : ControllerBase
                 d.Status == "Available" &&
                 !_db.ShipmentAssignments.Any(a =>
                     a.DriverId == d.Id &&
-                    a.Status == "Active"));
+                    a.Status == "Active" && a.ReleasedAtUtc == null));
 
         var activeAssignments = await _db.ShipmentAssignments
-            .CountAsync(x => x.Status == "Active");
+            .CountAsync(x => x.Status == "Active" && x.ReleasedAtUtc == null);
 
         return Ok(new
         {

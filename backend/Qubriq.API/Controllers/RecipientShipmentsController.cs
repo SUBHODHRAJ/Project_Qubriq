@@ -55,8 +55,8 @@ public class RecipientShipmentsController : ControllerBase
             return _db.Shipments.Where(s =>
                 s.Assignments.Any(a =>
                     a.Driver.UserId == user.Id &&
-                    a.Status == "Active" &&
-                    a.ReleasedAtUtc == null));
+                    ((a.Status == "Active" && a.ReleasedAtUtc == null) ||
+                     (a.Status == "Completed" && s.Status == "Delivered"))));
         }
 
         if (user.RecipientType == "FinalRecipient")
@@ -209,13 +209,28 @@ public class RecipientShipmentsController : ControllerBase
         var oldStatus = shipment.Status;
         shipment.Status = canonicalStatus;
 
+        if (canonicalStatus == "Delivered")
+        {
+            var activeAssignment = await _db.ShipmentAssignments
+                .FirstOrDefaultAsync(a =>
+                    a.ShipmentId == shipment.Id &&
+                    a.Status == "Active" &&
+                    a.ReleasedAtUtc == null);
+
+            if (activeAssignment != null)
+            {
+                activeAssignment.Status = "Completed";
+                activeAssignment.ReleasedAtUtc = DateTime.UtcNow;
+            }
+        }
+
         _db.AuditLogs.Add(new AuditLog
         {
             UserId = user.Id,
             Action = "SHIPMENT_STATUS_CHANGED",
             EntityType = "Shipment",
             EntityId = shipment.Id.ToString(),
-            Details = $"From={oldStatus}; To={request.Status}",
+            Details = $"From={oldStatus}; To={canonicalStatus}",
             CreatedAtUtc = DateTime.UtcNow
         });
 
@@ -274,6 +289,7 @@ public class RecipientShipmentsController : ControllerBase
         };
 
         _db.DeliveryProofs.Add(proof);
+        await _db.SaveChangesAsync();
 
         _db.AuditLogs.Add(new AuditLog
         {
@@ -288,6 +304,42 @@ public class RecipientShipmentsController : ControllerBase
         await _db.SaveChangesAsync();
 
         return Ok(new { proof.Id, proof.ShipmentId, proof.ProofType, proof.SubmittedAtUtc });
+    }
+
+    [HttpGet("{id:long}/proofs")]
+    public async Task<IActionResult> GetProofs(long id)
+    {
+        var user = await ActiveRecipient();
+        if (user == null) return Forbid();
+
+        var permission = user.RecipientType == "DeliveryPersonnel"
+            ? "delivery.assigned.read"
+            : user.RecipientType == "FinalRecipient"
+                ? "delivery.incoming.read"
+                : "";
+
+        if (permission == "" || !await HasPermission(user.Id, permission))
+            return Forbid();
+
+        var shipmentExists = await Scoped(user).AnyAsync(x => x.Id == id);
+        if (!shipmentExists) return NotFound();
+
+        var proofs = await _db.DeliveryProofs
+            .AsNoTracking()
+            .Where(x => x.ShipmentId == id)
+            .OrderByDescending(x => x.SubmittedAtUtc)
+            .Select(x => new
+            {
+                x.Id,
+                x.ShipmentId,
+                x.ProofType,
+                x.FileReference,
+                x.Remarks,
+                x.SubmittedAtUtc
+            })
+            .ToListAsync();
+
+        return Ok(proofs);
     }
 
     [HttpGet("{id:long}/tracking")]

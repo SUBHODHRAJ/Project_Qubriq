@@ -1,4 +1,4 @@
-﻿import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { useCallback, useEffect, useState } from "react";
 import { dispatcherService } from "../services/dispatcherService";
 import "../styles/dashboard.css";
@@ -18,8 +18,14 @@ function nextStatus(status) {
 }
 
 function ShipmentsPage() {
+    const [searchParams] = useSearchParams();
     const [items, setItems] = useState([]);
-    const [search, setSearch] = useState("");
+    const [search, setSearch] = useState(() => searchParams.get("search") || "");
+
+    useEffect(() => {
+        const q = searchParams.get("search") || "";
+        setSearch(q);
+    }, [searchParams]);
     const [status, setStatus] = useState("All");
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");

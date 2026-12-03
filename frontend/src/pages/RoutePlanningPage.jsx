@@ -1,5 +1,6 @@
-﻿import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { routePlanningService } from "../services/routePlanningService";
+import { ConfirmDialog, useToast } from "../components/ui";
 import "../styles/dashboard.css";
 import "../styles/route-planning.css";
 
@@ -58,6 +59,9 @@ function RoutePlanningPage() {
 
     const [tab, setTab] = useState("records");
     const [search, setSearch] = useState("");
+    const [statusTarget, setStatusTarget] = useState(null);
+    const [statusBusy, setStatusBusy] = useState(false);
+    const toast = useToast();
     const [statusFilter, setStatusFilter] = useState("All");
     const [form, setForm] = useState(EMPTY_FORM);
 
@@ -177,6 +181,18 @@ function RoutePlanningPage() {
             return;
         }
 
+        const selectedShipment = availableShipments.find(
+            x => String(x.id) === String(form.shipmentId)
+        );
+        if (selectedShipment?.pickupDateUtc) {
+            const pickupDay = new Date(selectedShipment.pickupDateUtc).toISOString().slice(0, 10);
+            const depDay = departure.toISOString().slice(0, 10);
+            if (depDay < pickupDay) {
+                setError(`Planned departure (${depDay}) cannot be earlier than the shipment pickup date (${pickupDay}).`);
+                return;
+            }
+        }
+
         const payload = {
             shipmentId: Number(form.shipmentId),
             assignmentId: form.assignmentId
@@ -203,22 +219,31 @@ function RoutePlanningPage() {
         }
     }
 
-    async function changeStatus(plan, nextStatus) {
-        const confirmed = window.confirm(
-            `Change route plan ${plan.id} from ${plan.status} to ${nextStatus}?`
-        );
+    function changeStatus(plan, nextStatus) {
+        setStatusTarget({ plan, nextStatus });
+    }
 
-        if (!confirmed) return;
+    async function confirmChangeStatus() {
+        if (!statusTarget) return;
+        const { plan, nextStatus } = statusTarget;
 
+        setStatusBusy(true);
         setError("");
         setMessage("");
 
         try {
             await routePlanningService.updateStatus(plan.id, nextStatus);
-            setMessage(`Route plan ${plan.id} updated to ${nextStatus}.`);
+            const msg = `Route plan ${plan.id} updated to ${nextStatus}.`;
+            setMessage(msg);
+            toast.success(msg);
+            setStatusTarget(null);
             await load();
         } catch (err) {
-            setError(err.message || "Unable to update route status.");
+            const msg = err.message || "Unable to update route status.";
+            setError(msg);
+            toast.error(msg);
+        } finally {
+            setStatusBusy(false);
         }
     }
 
@@ -328,20 +353,31 @@ function RoutePlanningPage() {
                                     required
                                     value={form.shipmentId}
                                     onChange={e => {
-                                        updateField("shipmentId", e.target.value);
+                                        const sid = e.target.value;
+                                        const sh = availableShipments.find(x => String(x.id) === String(sid));
+                                        updateField("shipmentId", sid);
                                         updateField("assignmentId", "");
+                                        if (sh?.pickupDateUtc) {
+                                            updateField("plannedDepartureUtc", toLocalInput(sh.pickupDateUtc));
+                                        }
                                     }}
                                 >
                                     <option value="">Select shipment</option>
                                     {availableShipments.map(item => (
                                         <option key={item.id} value={item.id}>
-                                            {item.trackingNumber} — {item.origin} → {item.destination}
+                                            {item.trackingNumber} — {item.origin} → {item.destination} ({item.status})
                                         </option>
                                     ))}
                                 </select>
-                                <small>
-                                    Delivered and cancelled shipments are excluded.
-                                </small>
+                                {(() => {
+                                    const sh = availableShipments.find(x => String(x.id) === String(form.shipmentId));
+                                    if (!sh) return <small>Delivered and cancelled shipments are excluded.</small>;
+                                    return (
+                                        <small>
+                                            Scheduled pickup: <strong>{formatDate(sh.pickupDateUtc)}</strong> · Expected delivery: <strong>{formatDate(sh.expectedDeliveryUtc)}</strong>
+                                        </small>
+                                    );
+                                })()}
                             </label>
 
                             <label className="route-field-wide">
@@ -360,9 +396,9 @@ function RoutePlanningPage() {
                                             <option key={item.id} value={item.id}>
                                                 {item.trackingNumber || `Shipment #${item.shipmentId}`}
                                                 {" — "}
-                                                {item.driverName || item.driver?.fullName || `Driver #${item.driverId}`}
+                                                {(typeof item.driver === "string" ? item.driver : item.driver?.fullName) || item.driverName || `Driver #${item.driverId ?? "?"}`}
                                                 {" / "}
-                                                {item.vehicleNumber || item.vehicle?.registrationNumber || `Vehicle #${item.vehicleId}`}
+                                                {(typeof item.vehicle === "string" ? item.vehicle : item.vehicle?.registrationNumber) || item.vehicleNumber || `Vehicle #${item.vehicleId ?? "?"}`}
                                             </option>
                                         ))}
                                 </select>
@@ -610,6 +646,16 @@ function RoutePlanningPage() {
                     or a substitute for checking applicable regulations.
                 </p>
             </div>
+            <ConfirmDialog
+                open={Boolean(statusTarget)}
+                title="Update Route Plan Status"
+                message={statusTarget ? `Change route plan #${statusTarget.plan.id} from ${statusTarget.plan.status} to ${statusTarget.nextStatus}?` : ""}
+                confirmLabel={statusTarget?.nextStatus === "Cancelled" ? "Cancel Route" : `Mark ${statusTarget?.nextStatus || ""}`}
+                variant={statusTarget?.nextStatus === "Cancelled" ? "danger" : "primary"}
+                busy={statusBusy}
+                onConfirm={confirmChangeStatus}
+                onCancel={() => setStatusTarget(null)}
+            />
         </section>
     );
 }

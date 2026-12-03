@@ -1,4 +1,4 @@
-﻿using System.Security.Claims;
+using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -95,6 +95,12 @@ public class RoutePlanningController : ControllerBase
                 warnings.Add("The recorded E-Way Bill has expired.");
         }
 
+        if (plan.Shipment.ExpectedDeliveryUtc.HasValue &&
+            plan.EstimatedArrivalUtc > plan.Shipment.ExpectedDeliveryUtc.Value)
+        {
+            warnings.Add("Estimated arrival exceeds the shipment's expected delivery deadline.");
+        }
+
         return new
         {
             plan.Id,
@@ -104,6 +110,8 @@ public class RoutePlanningController : ControllerBase
             origin = plan.Shipment.Origin,
             destination = plan.Shipment.Destination,
             shipmentStatus = plan.Shipment.Status,
+            pickupDateUtc = plan.Shipment.PickupDateUtc,
+            expectedDeliveryUtc = plan.Shipment.ExpectedDeliveryUtc,
             driverName = plan.Assignment?.Driver?.FullName,
             vehicleNumber = plan.Assignment?.Vehicle?.RegistrationNumber,
             plan.PlannedDistanceKm,
@@ -204,6 +212,14 @@ public class RoutePlanningController : ControllerBase
         }
 
         var departure = DateTime.SpecifyKind(request.PlannedDepartureUtc, DateTimeKind.Utc);
+        if (shipment.PickupDateUtc.HasValue && departure.Date < shipment.PickupDateUtc.Value.Date)
+        {
+            return BadRequest(new
+            {
+                message = $"Planned departure ({departure:yyyy-MM-dd}) cannot be earlier than the shipment pickup date ({shipment.PickupDateUtc.Value:yyyy-MM-dd})."
+            });
+        }
+
         var arrival = departure.AddMinutes(request.EstimatedDurationMinutes);
 
         var plan = new RoutePlan
@@ -222,6 +238,7 @@ public class RoutePlanningController : ControllerBase
         };
 
         _db.RoutePlans.Add(plan);
+        await _db.SaveChangesAsync();
 
         _db.AuditLogs.Add(new AuditLog
         {
@@ -275,7 +292,18 @@ public class RoutePlanningController : ControllerBase
                 return BadRequest(new { message = "The selected active assignment does not belong to this shipment." });
         }
 
+        var shipment = await _db.Shipments
+            .AsNoTracking()
+            .FirstOrDefaultAsync(x => x.Id == plan.ShipmentId);
+
         var departure = DateTime.SpecifyKind(request.PlannedDepartureUtc, DateTimeKind.Utc);
+        if (shipment?.PickupDateUtc.HasValue == true && departure.Date < shipment.PickupDateUtc.Value.Date)
+        {
+            return BadRequest(new
+            {
+                message = $"Planned departure ({departure:yyyy-MM-dd}) cannot be earlier than the shipment pickup date ({shipment.PickupDateUtc.Value:yyyy-MM-dd})."
+            });
+        }
 
         plan.AssignmentId = request.AssignmentId;
         plan.PlannedDistanceKm = request.PlannedDistanceKm;

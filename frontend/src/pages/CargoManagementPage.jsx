@@ -1,6 +1,7 @@
-﻿
+
 import { useEffect, useMemo, useState } from "react";
 import { cargoService } from "../services/cargoService";
+import { ConfirmDialog, useToast } from "../components/ui";
 import "../styles/cargo-management.css";
 
 const emptyForm = {
@@ -28,6 +29,9 @@ export default function CargoManagementPage() {
 
   const [loadingShipments, setLoadingShipments] = useState(true);
   const [loadingPackages, setLoadingPackages] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deleting, setDeleting] = useState(false);
+  const toast = useToast();
   const [saving, setSaving] = useState(false);
 
   const [modalOpen, setModalOpen] = useState(false);
@@ -256,26 +260,33 @@ export default function CargoManagementPage() {
     }
   }
 
-  async function handleDelete(item) {
-    const confirmed = window.confirm(
-      `Delete package "${item.packageCode}"?`
-    );
+  function handleDelete(item) {
+    setDeleteTarget(item);
+  }
 
-    if (!confirmed) return;
+  async function confirmDeletePackage() {
+    if (!deleteTarget) return;
 
     try {
+      setDeleting(true);
       setError("");
       setSuccess("");
 
       await cargoService.deletePackage(
         selectedShipmentId,
-        item.id
+        deleteTarget.id
       );
 
       setSuccess("Package deleted successfully.");
+      toast.success("Package deleted successfully.");
+      setDeleteTarget(null);
       await loadPackages(selectedShipmentId);
     } catch (err) {
-      setError(getErrorMessage(err));
+      const msg = getErrorMessage(err);
+      setError(msg);
+      toast.error(msg);
+    } finally {
+      setDeleting(false);
     }
   }
 
@@ -376,9 +387,16 @@ export default function CargoManagementPage() {
 
         <article>
           <span>Total volume</span>
-          <strong>{totalVolume.toFixed(3)} m3</strong>
+          <strong>{totalVolume.toFixed(3)} m³</strong>
         </article>
       </section>
+
+      {selectedShipment && !loadingPackages && packages.length === 0 && (
+        <div className="qb-card" style={{ marginBottom: 14, background: "#fffaeb", borderColor: "#fedf89", color: "#b54708", fontSize: 13 }}>
+          <strong>Booking cargo declared:</strong> {selectedShipment.packageCount ?? 0} package(s), {selectedShipment.totalWeightKg ?? 0} kg.
+          {" "}Physical package dimensions were not provided at booking time — add package records below before running 3D load optimization.
+        </div>
+      )}
 
       <section className="cargo-table-card">
         <div className="cargo-table-heading">
@@ -679,6 +697,16 @@ export default function CargoManagementPage() {
           </section>
         </div>
       )}
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        title="Delete Cargo Package"
+        message={deleteTarget ? `Delete package "${deleteTarget.packageCode || deleteTarget.description}"?` : ""}
+        confirmLabel="Delete Package"
+        variant="danger"
+        busy={deleting}
+        onConfirm={confirmDeletePackage}
+        onCancel={() => setDeleteTarget(null)}
+      />
     </main>
   );
 }

@@ -1,4 +1,4 @@
-﻿using System.Security.Claims;
+using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -61,6 +61,7 @@ public class PredictiveIntelligenceController : ControllerBase
         var shipments = await _db.Shipments
             .AsNoTracking()
             .Include(x => x.Assignments)
+                .ThenInclude(a => a.Driver)
             .OrderByDescending(x => x.CreatedAtUtc)
             .ToListAsync();
 
@@ -70,7 +71,7 @@ public class PredictiveIntelligenceController : ControllerBase
             .AsNoTracking()
             .Where(x =>
                 shipmentIds.Contains(x.ShipmentId) &&
-                x.Status != "Cancelled")
+                (x.Status == "Planned" || x.Status == "Dispatched"))
             .OrderByDescending(x => x.CreatedAtUtc)
             .ToListAsync();
 
@@ -227,7 +228,8 @@ public class PredictiveIntelligenceController : ControllerBase
                 riskReasons = reasons,
                 recommendations,
                 hasActiveAssignment = activeAssignment != null,
-                driverName = activeAssignment?.DriverId,
+                driverName = activeAssignment?.Driver?.FullName,
+                driverId = activeAssignment?.DriverId,
                 vehicleId = activeAssignment?.VehicleId,
                 hasRoutePlan = route != null,
                 routeEstimatedArrivalUtc = route?.EstimatedArrivalUtc,
@@ -250,8 +252,9 @@ public class PredictiveIntelligenceController : ControllerBase
             overdue = items.Count(x =>
                 x.ExpectedDeliveryUtc.HasValue &&
                 x.ExpectedDeliveryUtc.Value < now &&
-                !x.Status.Equals("Delivered", StringComparison.OrdinalIgnoreCase) &&
-                !x.Status.Equals("Cancelled", StringComparison.OrdinalIgnoreCase)),
+                !string.Equals(x.Status, "Delivered", StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(x.Status, "Cancelled", StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(x.Status, "Rejected", StringComparison.OrdinalIgnoreCase)),
             unassigned = items.Count(x =>
                 !x.hasActiveAssignment &&
                 (x.Status == "Confirmed" ||

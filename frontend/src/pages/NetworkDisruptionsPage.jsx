@@ -1,5 +1,6 @@
-﻿import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { networkDisruptionService } from "../services/networkDisruptionService";
+import { ConfirmDialog, useToast } from "../components/ui";
 import "../styles/dashboard.css";
 import "../styles/network-disruptions.css";
 
@@ -58,6 +59,9 @@ function NetworkDisruptionsPage() {
     const [tab, setTab] = useState("register");
     const [selected, setSelected] = useState(null);
     const [editingId, setEditingId] = useState(null);
+    const [resolveTarget, setResolveTarget] = useState(null);
+    const [resolving, setResolving] = useState(false);
+    const toast = useToast();
     const [form, setForm] = useState(EMPTY_FORM);
 
     const load = useCallback(async () => {
@@ -194,19 +198,30 @@ function NetworkDisruptionsPage() {
         }
     }
 
-    async function resolveItem(item) {
-        if (!window.confirm(`Resolve "${item.title}"?`)) return;
+    function resolveItem(item) {
+        setResolveTarget(item);
+    }
 
+    async function confirmResolveItem() {
+        if (!resolveTarget) return;
+
+        setResolving(true);
         setError("");
         setMessage("");
 
         try {
-            await networkDisruptionService.resolve(item.id);
+            await networkDisruptionService.resolve(resolveTarget.id);
             setSelected(null);
+            setResolveTarget(null);
             setMessage("Disruption marked as resolved.");
+            toast.success("Disruption marked as resolved.");
             await load();
         } catch (err) {
-            setError(err?.message || "Unable to resolve disruption.");
+            const msg = err?.message || "Unable to resolve disruption.";
+            setError(msg);
+            toast.error(msg);
+        } finally {
+            setResolving(false);
         }
     }
 
@@ -508,6 +523,16 @@ function NetworkDisruptionsPage() {
                     live traffic feeds, GPS data, weather services or automatic route recalculation.
                 </span>
             </div>
+            <ConfirmDialog
+                open={Boolean(resolveTarget)}
+                title="Resolve Disruption"
+                message={resolveTarget ? `Mark disruption "${resolveTarget.title}" as resolved?` : ""}
+                confirmLabel="Mark Resolved"
+                variant="primary"
+                busy={resolving}
+                onConfirm={confirmResolveItem}
+                onCancel={() => setResolveTarget(null)}
+            />
         </section>
     );
 }

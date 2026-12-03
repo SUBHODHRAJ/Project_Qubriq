@@ -1,8 +1,10 @@
-﻿import { apiRequest } from "./apiClient";
+import { apiRequest } from "./apiClient";
 
 const BASE = "/api/route-planning";
 
 export const routePlanningService = {
+    getAll: () => apiRequest(BASE),
+
     getPlans: () => apiRequest(BASE),
 
     getPlan: (id) => apiRequest(`${BASE}/${id}`),
