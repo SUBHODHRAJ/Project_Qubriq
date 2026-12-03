@@ -338,6 +338,23 @@ export default function RoutesPage() {
                             >
                                 Approve & Dispatch Route
                             </button>
+                            {selectedAssignment?.savedRoutePlan && (
+                                <button
+                                    type="button"
+                                    className="button-secondary"
+                                    onClick={() =>
+                                        navigate("/app/tracking", {
+                                            state: {
+                                                routeId:
+                                                    selectedAssignment
+                                                        .savedRoutePlan.routeId
+                                            }
+                                        })
+                                    }
+                                >
+                                    Open Live Tracking →
+                                </button>
+                            )}
                         </>
                     )}
                 </div>

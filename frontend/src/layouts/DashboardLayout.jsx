@@ -17,11 +17,11 @@ const navSections = [
         ]
     },
     {
-        title: "Intelligence & Comms",
+        title: "Intelligence & Insights",
         items: [
             { label: "Predictive Intelligence", path: "/app/predictions", icon: "predictive" },
             { label: "Network Intelligence", path: "/app/network", icon: "network" },
-            { label: "WhatsApp Agent", path: "/app/whatsapp", icon: "whatsapp" }
+            
         ]
     },
     {
