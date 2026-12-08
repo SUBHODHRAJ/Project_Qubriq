@@ -1,5 +1,6 @@
-﻿import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { liveTrackingService } from "../services/liveTrackingService";
+import RouteSimulator from "../components/RouteSimulator";
 import "../styles/dashboard.css";
 import "../styles/live-tracking.css";
 
@@ -233,6 +234,12 @@ function LiveTrackingPage() {
                                     <strong>{formatDate(shipment?.expectedDeliveryUtc)}</strong>
                                 </article>
                             </div>
+
+                            <RouteSimulator
+                                origin={shipment?.origin || ""}
+                                destination={shipment?.destination || ""}
+                                allowCustomPlaces={!shipment}
+                            />
 
                             <section className="tracking-timeline-section">
                                 <div className="tracking-section-heading">

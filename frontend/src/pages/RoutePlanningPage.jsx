@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { routePlanningService } from "../services/routePlanningService";
 import { ConfirmDialog, useToast } from "../components/ui";
+import RouteSimulator, { estimateRouteMetrics } from "../components/RouteSimulator";
 import "../styles/dashboard.css";
 import "../styles/route-planning.css";
 
@@ -360,6 +361,11 @@ function RoutePlanningPage() {
                                         if (sh?.pickupDateUtc) {
                                             updateField("plannedDepartureUtc", toLocalInput(sh.pickupDateUtc));
                                         }
+                                        if (sh?.origin && sh?.destination) {
+                                            const est = estimateRouteMetrics(sh.origin, sh.destination);
+                                            updateField("plannedDistanceKm", String(est.distanceKm));
+                                            updateField("estimatedDurationMinutes", String(est.durationMinutes));
+                                        }
                                     }}
                                 >
                                     <option value="">Select shipment</option>
@@ -458,13 +464,29 @@ function RoutePlanningPage() {
                         </div>
 
                         <div className="route-source-notice">
-                            <strong>Route estimate source: Manual</strong>
+                            <strong>Route estimate source: Corridor Simulator + Operational Override</strong>
                             <p>
-                                Distance and duration are entered by the operations team.
-                                Live traffic, road distance and turn-by-turn directions
-                                are not currently connected.
+                                Distance and duration auto-estimate from the selected origin and destination hubs,
+                                and can be adjusted manually before saving.
                             </p>
                         </div>
+
+                        {(() => {
+                            const sh = availableShipments.find(x => String(x.id) === String(form.shipmentId));
+                            return (
+                                <RouteSimulator
+                                    origin={sh?.origin || ""}
+                                    destination={sh?.destination || ""}
+                                    distanceKm={form.plannedDistanceKm}
+                                    durationMinutes={form.estimatedDurationMinutes}
+                                    allowCustomPlaces={!sh}
+                                    onApplyEstimate={est => {
+                                        updateField("plannedDistanceKm", String(est.distanceKm));
+                                        updateField("estimatedDurationMinutes", String(est.durationMinutes));
+                                    }}
+                                />
+                            );
+                        })()}
 
                         <div className="route-form-footer">
                             <p>

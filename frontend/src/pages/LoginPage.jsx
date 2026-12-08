@@ -1,8 +1,20 @@
-﻿import { useState } from "react";
+import { useState } from "react";
 import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { getRoleHome } from "../routes/roleHome";
 import "../styles/auth.css";
+
+function canAccessDestination(destination, userRoles) {
+    if (!destination || destination === "/unauthorized" || destination === "/login") return false;
+    if (userRoles.includes("Admin")) return destination.startsWith("/app");
+    if (userRoles.includes("OperationsDispatcher")) {
+        const adminOnly = ["/app/customers", "/app/finance", "/app/users", "/app/settings"];
+        return destination.startsWith("/app") && !adminOnly.some(p => destination.startsWith(p));
+    }
+    if (userRoles.includes("BookingCustomer")) return destination.startsWith("/customer");
+    if (userRoles.includes("ShipmentRecipient")) return destination.startsWith("/recipient");
+    return false;
+}
 
 function LoginPage() {
     const { login, isAuthenticated, roles } = useAuth();
@@ -27,14 +39,16 @@ function LoginPage() {
             const result = await login(email.trim(), password);
             const destination = location.state?.from?.pathname;
 
-            const home = getRoleHome(result.user.roles || []);
+            const userRoles = result.user.roles || [];
+            const home = getRoleHome(userRoles);
 
             if (home === "/unauthorized") {
                 setError("Your account does not have an assigned Qubriq role.");
                 return;
             }
 
-            navigate(destination || home, { replace: true });
+            const target = canAccessDestination(destination, userRoles) ? destination : home;
+            navigate(target, { replace: true });
         } catch (err) {
             setError(err.message || "Login failed. Check your credentials.");
         } finally {
@@ -92,7 +106,7 @@ function LoginPage() {
                 </form>
 
                 <p className="auth-footer">
-                    Need an account? <Link to="/signup">Contact your administrator</Link>
+                    New to Qubriq? <Link to="/signup">Create an account</Link>
                 </p>
 
                 <Link to="/" className="auth-back-link">Back to home</Link>

@@ -439,6 +439,7 @@ public class FleetController : ControllerBase
         var items = await _db.ShipmentAssignments
             .AsNoTracking()
             .Include(x => x.Shipment)
+                .ThenInclude(x => x.Packages)
             .Include(x => x.Driver)
             .Include(x => x.Vehicle)
             .OrderByDescending(x => x.AssignedAtUtc)
@@ -446,7 +447,18 @@ public class FleetController : ControllerBase
             {
                 x.Id,
                 x.ShipmentId,
+                x.DriverId,
+                x.VehicleId,
                 trackingNumber = x.Shipment.TrackingNumber,
+                origin = x.Shipment.Origin,
+                destination = x.Shipment.Destination,
+                expectedDeliveryUtc = x.Shipment.ExpectedDeliveryUtc,
+                weightKg = x.Shipment.TotalWeightKg ?? x.Shipment.Packages.Sum(p => p.WeightKg * p.Quantity),
+                volumeM3 = x.Shipment.Packages.Any()
+                    ? x.Shipment.Packages.Sum(p => (p.LengthCm * p.WidthCm * p.HeightCm * p.Quantity) / 1000000m)
+                    : (x.Shipment.LengthCm.HasValue && x.Shipment.WidthCm.HasValue && x.Shipment.HeightCm.HasValue
+                        ? (x.Shipment.LengthCm.Value * x.Shipment.WidthCm.Value * x.Shipment.HeightCm.Value * (x.Shipment.PackageCount ?? 1)) / 1000000m
+                        : 0m),
                 driver = x.Driver.FullName,
                 vehicle = x.Vehicle.RegistrationNumber,
                 x.AssignedAtUtc,
@@ -666,14 +678,80 @@ public class FleetController : ControllerBase
         var shipmentAssigned = await _db.ShipmentAssignments.AnyAsync(
             x => x.ShipmentId == request.ShipmentId && x.Status == "Active" && x.ReleasedAtUtc == null);
 
-        var driverAssigned = await _db.ShipmentAssignments.AnyAsync(
-            x => x.DriverId == request.DriverId && x.Status == "Active" && x.ReleasedAtUtc == null);
+        if (shipmentAssigned)
+            return Conflict(new { message = "This shipment already has an active assignment." });
 
-        var vehicleAssigned = await _db.ShipmentAssignments.AnyAsync(
-            x => x.VehicleId == request.VehicleId && x.Status == "Active" && x.ReleasedAtUtc == null);
+        var activeVehicleAssignments = await _db.ShipmentAssignments
+            .Include(x => x.Shipment)
+                .ThenInclude(x => x.Packages)
+            .Where(x => x.VehicleId == request.VehicleId && x.Status == "Active" && x.ReleasedAtUtc == null)
+            .ToListAsync();
 
-        if (shipmentAssigned || driverAssigned || vehicleAssigned)
-            return Conflict(new { message = "Shipment, driver or vehicle already has an active assignment." });
+        var activeDriverAssignments = await _db.ShipmentAssignments
+            .Include(x => x.Shipment)
+            .Where(x => x.DriverId == request.DriverId && x.Status == "Active" && x.ReleasedAtUtc == null)
+            .ToListAsync();
+
+        static bool SameRouteAndDeliveryDate(Shipment a, Shipment b) =>
+            string.Equals(a.Origin?.Trim(), b.Origin?.Trim(), StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(a.Destination?.Trim(), b.Destination?.Trim(), StringComparison.OrdinalIgnoreCase) &&
+            a.ExpectedDeliveryUtc.HasValue &&
+            b.ExpectedDeliveryUtc.HasValue &&
+            a.ExpectedDeliveryUtc.Value.Date == b.ExpectedDeliveryUtc.Value.Date;
+
+        if (activeVehicleAssignments.Count > 0)
+        {
+            if (activeVehicleAssignments.Any(a => !SameRouteAndDeliveryDate(a.Shipment, shipment)))
+            {
+                return Conflict(new
+                {
+                    message = "Vehicle is already assigned to a different route or delivery date. Consolidation requires matching route and expected delivery date."
+                });
+            }
+
+            if (activeVehicleAssignments.Any(a => a.DriverId != driver.Id))
+            {
+                return Conflict(new
+                {
+                    message = "Consolidated bookings on the same vehicle must use the vehicle's currently assigned driver."
+                });
+            }
+        }
+
+        if (activeDriverAssignments.Count > 0 &&
+            activeDriverAssignments.Any(a => a.VehicleId != vehicle.Id || !SameRouteAndDeliveryDate(a.Shipment, shipment)))
+        {
+            return Conflict(new
+            {
+                message = "Driver is already assigned to another vehicle, route, or delivery date."
+            });
+        }
+
+        var usedWeightKg = activeVehicleAssignments.Sum(a =>
+            a.Shipment.TotalWeightKg ?? a.Shipment.Packages.Sum(p => p.WeightKg * p.Quantity));
+
+        if (usedWeightKg + requiredWeight.Value > vehicle.CapacityKg)
+        {
+            return Conflict(new
+            {
+                message = $"Combined cargo weight ({usedWeightKg + requiredWeight.Value:F2} kg) exceeds vehicle payload capacity ({vehicle.CapacityKg:F2} kg)."
+            });
+        }
+
+        var usedVolumeM3 = activeVehicleAssignments.Sum(a =>
+            a.Shipment.Packages.Count > 0
+                ? a.Shipment.Packages.Sum(p => (p.LengthCm * p.WidthCm * p.HeightCm * p.Quantity) / 1000000m)
+                : (a.Shipment.LengthCm.HasValue && a.Shipment.WidthCm.HasValue && a.Shipment.HeightCm.HasValue
+                    ? (a.Shipment.LengthCm.Value * a.Shipment.WidthCm.Value * a.Shipment.HeightCm.Value * Math.Max(1, a.Shipment.PackageCount ?? 1)) / 1000000m
+                    : 0m));
+
+        if (usedVolumeM3 + requiredVolumeM3 > vehicleVolumeM3)
+        {
+            return Conflict(new
+            {
+                message = $"Combined cargo volume ({usedVolumeM3 + requiredVolumeM3:F2} m³) exceeds vehicle cargo volume ({vehicleVolumeM3:F2} m³)."
+            });
+        }
 
         var assignment = new ShipmentAssignment
         {

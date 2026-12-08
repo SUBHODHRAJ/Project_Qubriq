@@ -1,4 +1,4 @@
-﻿using System.Data;
+using System.Data;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
@@ -55,7 +55,8 @@ public sealed class RegistrationController : ControllerBase
         await using var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
         if (await _db.Users.AnyAsync(x => x.Email == email, ct))
             return Conflict(new { message = "An account with this email already exists." });
-        var role = await _db.Roles.FirstOrDefaultAsync(x => x.Name == type, ct);
+        var roleName = type == "FinalRecipient" ? "ShipmentRecipient" : type;
+        var role = await _db.Roles.FirstOrDefaultAsync(x => x.Name == roleName, ct);
         if (role == null) return StatusCode(500, new { message = "Required RBAC role is missing." });
 
         var now = DateTime.UtcNow;

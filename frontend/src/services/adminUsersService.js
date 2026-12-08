@@ -22,6 +22,14 @@ export const adminUsersService = {
             body: JSON.stringify(payload)
         }),
 
+    createRecipient: (payload) =>
+        apiRequest("/api/admin/recipients", {
+            method: "POST",
+            body: JSON.stringify(payload)
+        }),
+
+    getDrivers: () => apiRequest("/api/fleet/drivers"),
+
     getAuditLogs: (limit = 50) =>
         apiRequest(`/api/admin/users/audit-logs?limit=${limit}`)
 };

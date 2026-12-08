@@ -61,34 +61,68 @@ function FleetPage() {
     useEffect(() => { load(); }, [load]);
 
     const selectedShipment = shipments.find(item => String(item.id) === String(assignmentForm.shipmentId));
+    const activeOnlyAssignments = assignments.filter(item => item.status === "Active" && !item.releasedAtUtc);
+    const sameRouteAndDate = (a, s) => {
+        if (!a || !s) return false;
+        const sameOrigin = String(a.origin || "").trim().toLowerCase() === String(s.origin || "").trim().toLowerCase();
+        const sameDest = String(a.destination || "").trim().toLowerCase() === String(s.destination || "").trim().toLowerCase();
+        const aDay = a.expectedDeliveryUtc ? String(a.expectedDeliveryUtc).slice(0, 10) : "";
+        const sDay = s.expectedDeliveryUtc ? String(s.expectedDeliveryUtc).slice(0, 10) : "";
+        return sameOrigin && sameDest && Boolean(aDay) && aDay === sDay;
+    };
     const availableVehicles = vehicles.filter(item => item.status === "Available" && item.isActive !== false);
     const isLicenseExpired = d => d?.licenseExpiryDateUtc && new Date(d.licenseExpiryDateUtc) < new Date(new Date().toISOString().slice(0, 10));
-    const availableDrivers = drivers.filter(item => item.status === "Available" && item.isActive !== false && !isLicenseExpired(item));
+    const availableDrivers = drivers.filter(item => {
+        if (item.isActive === false || isLicenseExpired(item)) return false;
+        if (item.status === "Available") return true;
+        if (item.status === "Assigned" && selectedShipment) {
+            const drvActive = activeOnlyAssignments.filter(a => String(a.driverId) === String(item.id));
+            return drvActive.length > 0 && drvActive.every(a => sameRouteAndDate(a, selectedShipment));
+        }
+        return false;
+    });
     const requiredVolumeM3 = selectedShipment?.lengthCm && selectedShipment?.widthCm && selectedShipment?.heightCm
         ? (Number(selectedShipment.lengthCm) * Number(selectedShipment.widthCm) * Number(selectedShipment.heightCm) * Math.max(1, Number(selectedShipment.packageCount || 1))) / 1000000
         : null;
-    const eligibleVehicles = availableVehicles.filter(item => {
-        const fitsWeight = selectedShipment?.weightKg == null || Number(item.capacityKg || 0) >= Number(selectedShipment.weightKg);
+    const eligibleVehicles = vehicles.filter(item => {
+        if (item.isActive === false) return false;
+        const vehActive = activeOnlyAssignments.filter(a => String(a.vehicleId) === String(item.id));
+        if (item.status !== "Available") {
+            if (!(item.status === "Assigned" && selectedShipment && vehActive.length > 0 && vehActive.every(a => sameRouteAndDate(a, selectedShipment)))) {
+                return false;
+            }
+        }
+        const usedWeight = vehActive.reduce((sum, a) => sum + Number(a.weightKg || 0), 0);
+        const usedVolume = vehActive.reduce((sum, a) => sum + Number(a.volumeM3 || 0), 0);
+        const fitsWeight = selectedShipment?.weightKg == null || (usedWeight + Number(selectedShipment.weightKg)) <= Number(item.capacityKg || 0);
         const vol = vehicleVolume(item);
-        const fitsVolume = requiredVolumeM3 == null || vol == null || vol >= requiredVolumeM3;
+        const fitsVolume = requiredVolumeM3 == null || vol == null || (usedVolume + requiredVolumeM3) <= vol;
         return fitsWeight && fitsVolume;
     });
     const selectedVehicle = vehicles.find(item => String(item.id) === String(assignmentForm.vehicleId));
     const selectedDriver = drivers.find(item => String(item.id) === String(assignmentForm.driverId));
     const vehicleSelectOptions = eligibleVehicles.map(item => {
         const vol = vehicleVolume(item);
+        const vehActive = activeOnlyAssignments.filter(a => String(a.vehicleId) === String(item.id));
+        const usedWeight = vehActive.reduce((sum, a) => sum + Number(a.weightKg || 0), 0);
+        const remainingKg = Math.max(0, Number(item.capacityKg || 0) - usedWeight);
         const makeModel = [item.manufacturer, item.model].filter(Boolean).join(" ");
+        const statusTag = vehActive.length > 0 ? `Shared Route (${vehActive.length} active · ${formatNumber(remainingKg)} kg left)` : item.status;
         return {
             value: String(item.id),
             label: `${item.registrationNumber} · ${item.vehicleType}`,
-            sublabel: `${makeModel ? `${makeModel} · ` : ""}${formatNumber(item.capacityKg)} kg${vol ? ` · ${formatNumber(vol)} m³` : ""} · ${item.status}`
+            sublabel: `${makeModel ? `${makeModel} · ` : ""}${formatNumber(item.capacityKg)} kg${vol ? ` · ${formatNumber(vol)} m³` : ""} · ${statusTag}`
         };
     });
-    const driverSelectOptions = availableDrivers.map(item => ({
-        value: String(item.id),
-        label: item.fullName,
-        sublabel: `${item.phone || "No phone"} · ${item.assignedVehicleNumber ? `Vehicle: ${item.assignedVehicleNumber} · ` : ""}${item.status}`
-    }));
+    const driverSelectOptions = availableDrivers.map(item => {
+        const drvActive = activeOnlyAssignments.filter(a => String(a.driverId) === String(item.id));
+        const statusTag = drvActive.length > 0 ? `Shared Route (${drvActive.length} active)` : item.status;
+        return {
+            value: String(item.id),
+            label: item.fullName,
+            sublabel: `${item.phone || "No phone"} · ${item.assignedVehicleNumber ? `Vehicle: ${item.assignedVehicleNumber} · ` : ""}${statusTag}`
+        };
+    });
     const totalPayload = vehicles.reduce((sum, item) => sum + Number(item.capacityKg || 0), 0);
     const totalVolume = vehicles.reduce((sum, item) => sum + (vehicleVolume(item) || 0), 0);
     const activeAssignments = assignments.filter(item => !["Delivered", "Cancelled", "Completed"].includes(item.status));

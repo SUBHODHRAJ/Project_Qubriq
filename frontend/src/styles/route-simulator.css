@@ -1,0 +1,130 @@
+.route-sim-card {
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+    padding: 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    margin-bottom: 18px;
+}
+
+.route-sim-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+}
+
+.route-sim-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+    font-weight: 700;
+    color: #1d4ed8;
+    letter-spacing: 0.06em;
+}
+
+.route-sim-header h3 {
+    margin: 4px 0 0;
+    font-size: 16px;
+    color: #172033;
+}
+
+.route-sim-controls {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.route-sim-controls select {
+    min-height: 36px;
+    padding: 6px 10px;
+    border: 1px solid #cbd5e1;
+    border-radius: 6px;
+    background: #ffffff;
+    font-size: 13px;
+}
+
+.route-sim-places {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+}
+
+.route-sim-places label {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    font-size: 12px;
+    font-weight: 600;
+    color: #475569;
+}
+
+.route-sim-places input {
+    padding: 9px 12px;
+    border: 1px solid #cbd5e1;
+    border-radius: 6px;
+    font-size: 13px;
+}
+
+.route-sim-map-wrap {
+    width: 100%;
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+    padding: 8px;
+}
+
+.route-sim-svg {
+    width: 100%;
+    height: auto;
+    display: block;
+}
+
+.route-sim-label {
+    font-size: 12px;
+    font-weight: 700;
+    fill: #172033;
+}
+
+.route-sim-sub {
+    font-size: 11px;
+    fill: #64748b;
+}
+
+.route-sim-telemetry {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 10px;
+}
+
+.route-sim-telemetry div {
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 8px;
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.route-sim-telemetry span {
+    font-size: 11px;
+    color: #64748b;
+}
+
+.route-sim-telemetry strong {
+    font-size: 13px;
+    color: #172033;
+}
+
+@media (max-width: 768px) {
+    .route-sim-places,
+    .route-sim-telemetry {
+        grid-template-columns: 1fr;
+    }
+}

@@ -20,7 +20,15 @@ function UsersPage() {
     const [message, setMessage] = useState("");
     const [showCreate, setShowCreate] = useState(false);
     const [creating, setCreating] = useState(false);
-    const [form, setForm] = useState({ fullName: "", email: "", password: "" });
+    const [drivers, setDrivers] = useState([]);
+    const [form, setForm] = useState({
+        accountRole: "OperationsDispatcher",
+        fullName: "",
+        email: "",
+        password: "",
+        recipientType: "FinalRecipient",
+        driverId: ""
+    });
 
     const loadUsers = useCallback(async () => {
         setLoading(true);
@@ -55,6 +63,9 @@ function UsersPage() {
     useEffect(() => {
         if (tab === "users") {
             loadUsers();
+            adminUsersService.getDrivers()
+                .then(d => setDrivers(Array.isArray(d) ? d : []))
+                .catch(() => setDrivers([]));
         } else {
             loadAuditLogs();
         }
@@ -77,19 +88,41 @@ function UsersPage() {
         }
     }
 
-    async function handleCreateDispatcher(event) {
+    async function handleCreateAccount(event) {
         event.preventDefault();
         setCreating(true);
         setError("");
         setMessage("");
         try {
-            await adminUsersService.createDispatcher(form);
-            setForm({ fullName: "", email: "", password: "" });
+            if (form.accountRole === "ShipmentRecipient") {
+                await adminUsersService.createRecipient({
+                    fullName: form.fullName,
+                    email: form.email,
+                    password: form.password,
+                    recipientType: form.recipientType,
+                    driverId: form.recipientType === "DeliveryPersonnel" && form.driverId ? Number(form.driverId) : null
+                });
+                setMessage(`${form.recipientType === "DeliveryPersonnel" ? "Delivery Personnel" : "Final Recipient"} account provisioned.`);
+            } else {
+                await adminUsersService.createDispatcher({
+                    fullName: form.fullName,
+                    email: form.email,
+                    password: form.password
+                });
+                setMessage("Operations & Dispatcher account provisioned.");
+            }
+            setForm({
+                accountRole: "OperationsDispatcher",
+                fullName: "",
+                email: "",
+                password: "",
+                recipientType: "FinalRecipient",
+                driverId: ""
+            });
             setShowCreate(false);
-            setMessage("Operations & Dispatcher account provisioned.");
             await loadUsers();
         } catch (err) {
-            setError(err.message || "Unable to provision dispatcher account.");
+            setError(err.message || "Unable to provision account.");
         } finally {
             setCreating(false);
         }
@@ -109,7 +142,7 @@ function UsersPage() {
                         className="button-primary"
                         onClick={() => setShowCreate(v => !v)}
                     >
-                        {showCreate ? "Close Form" : "+ Provision Dispatcher"}
+                        {showCreate ? "Close Form" : "+ Create Account"}
                     </button>
                 )}
             </div>
@@ -137,9 +170,19 @@ function UsersPage() {
             {tab === "users" && (
                 <>
                     {showCreate && (
-                        <form className="dashboard-card settings-card" onSubmit={handleCreateDispatcher} style={{ marginBottom: 16 }}>
-                            <h2>Provision Operations & Dispatcher Account</h2>
+                        <form className="dashboard-card settings-card" onSubmit={handleCreateAccount} style={{ marginBottom: 16 }}>
+                            <h2>Create Staff or Recipient Account</h2>
                             <div className="form-grid" style={{ display: "grid", gap: 12, gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", marginTop: 12 }}>
+                                <label>
+                                    Account role *
+                                    <select
+                                        value={form.accountRole}
+                                        onChange={e => setForm(f => ({ ...f, accountRole: e.target.value }))}
+                                    >
+                                        <option value="OperationsDispatcher">Operations & Dispatcher</option>
+                                        <option value="ShipmentRecipient">Final Receiver / Delivery Personnel</option>
+                                    </select>
+                                </label>
                                 <label>
                                     Full name *
                                     <input
@@ -152,14 +195,14 @@ function UsersPage() {
                                     />
                                 </label>
                                 <label>
-                                    Work email *
+                                    Email *
                                     <input
                                         type="email"
                                         required
                                         maxLength={254}
                                         value={form.email}
                                         onChange={e => setForm(f => ({ ...f, email: e.target.value }))}
-                                        placeholder="dispatcher@company.com"
+                                        placeholder="user@company.com"
                                     />
                                 </label>
                                 <label>
@@ -174,10 +217,40 @@ function UsersPage() {
                                         placeholder="Minimum 12 characters"
                                     />
                                 </label>
+                                {form.accountRole === "ShipmentRecipient" && (
+                                    <>
+                                        <label>
+                                            Recipient type *
+                                            <select
+                                                value={form.recipientType}
+                                                onChange={e => setForm(f => ({ ...f, recipientType: e.target.value }))}
+                                            >
+                                                <option value="FinalRecipient">Final Receiver (Customer Consignee)</option>
+                                                <option value="DeliveryPersonnel">Delivery Personnel (Driver)</option>
+                                            </select>
+                                        </label>
+                                        {form.recipientType === "DeliveryPersonnel" && (
+                                            <label>
+                                                Link to Driver (optional)
+                                                <select
+                                                    value={form.driverId}
+                                                    onChange={e => setForm(f => ({ ...f, driverId: e.target.value }))}
+                                                >
+                                                    <option value="">No driver linked</option>
+                                                    {drivers.map(d => (
+                                                        <option key={d.id} value={d.id}>
+                                                            {d.fullName} ({d.licenseNumber})
+                                                        </option>
+                                                    ))}
+                                                </select>
+                                            </label>
+                                        )}
+                                    </>
+                                )}
                             </div>
                             <div style={{ marginTop: 14, display: "flex", gap: 8 }}>
                                 <button type="submit" className="button-primary" disabled={creating}>
-                                    {creating ? "Provisioning..." : "Create Dispatcher"}
+                                    {creating ? "Creating..." : form.accountRole === "ShipmentRecipient" ? "Create Receiver Account" : "Create Dispatcher Account"}
                                 </button>
                                 <button type="button" className="button-secondary" onClick={() => setShowCreate(false)}>
                                     Cancel
