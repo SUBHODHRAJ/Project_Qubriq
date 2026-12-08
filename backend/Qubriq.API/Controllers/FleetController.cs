@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Qubriq.API.Data;
 using Qubriq.API.Models;
+using Qubriq.API.Services;
 
 namespace Qubriq.API.Controllers;
 
@@ -440,6 +441,8 @@ public class FleetController : ControllerBase
             .AsNoTracking()
             .Include(x => x.Shipment)
                 .ThenInclude(x => x.Packages)
+            .Include(x => x.Shipment)
+                .ThenInclude(x => x.Customer)
             .Include(x => x.Driver)
             .Include(x => x.Vehicle)
             .OrderByDescending(x => x.AssignedAtUtc)
@@ -450,8 +453,11 @@ public class FleetController : ControllerBase
                 x.DriverId,
                 x.VehicleId,
                 trackingNumber = x.Shipment.TrackingNumber,
+                customerName = x.Shipment.Customer != null ? x.Shipment.Customer.CompanyName : null,
+                cargoName = x.Shipment.CargoName,
                 origin = x.Shipment.Origin,
                 destination = x.Shipment.Destination,
+                pickupDateUtc = x.Shipment.PickupDateUtc,
                 expectedDeliveryUtc = x.Shipment.ExpectedDeliveryUtc,
                 weightKg = x.Shipment.TotalWeightKg ?? x.Shipment.Packages.Sum(p => p.WeightKg * p.Quantity),
                 volumeM3 = x.Shipment.Packages.Any()
@@ -461,6 +467,7 @@ public class FleetController : ControllerBase
                         : 0m),
                 driver = x.Driver.FullName,
                 vehicle = x.Vehicle.RegistrationNumber,
+                vehicleCapacityKg = x.Vehicle.CapacityKg,
                 x.AssignedAtUtc,
                 x.ReleasedAtUtc,
                 x.Status
@@ -697,7 +704,7 @@ public class FleetController : ControllerBase
             string.Equals(a.Destination?.Trim(), b.Destination?.Trim(), StringComparison.OrdinalIgnoreCase) &&
             a.ExpectedDeliveryUtc.HasValue &&
             b.ExpectedDeliveryUtc.HasValue &&
-            a.ExpectedDeliveryUtc.Value.Date == b.ExpectedDeliveryUtc.Value.Date;
+            Math.Abs((a.ExpectedDeliveryUtc.Value.Date - b.ExpectedDeliveryUtc.Value.Date).TotalDays) <= 1;
 
         if (activeVehicleAssignments.Count > 0)
         {
@@ -787,6 +794,378 @@ public class FleetController : ControllerBase
             shipment.Status
         });
     }
+
+    [HttpPost("assignments/auto-consolidate")]
+    public async Task<IActionResult> AutoConsolidate()
+    {
+        if (!await Allowed("fleet.assignments.manage")) return Forbid();
+
+        await using var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
+
+        var confirmed = await _db.Shipments
+            .Include(x => x.Packages)
+            .Where(x => x.Status == "Confirmed")
+            .OrderBy(x => x.ExpectedDeliveryUtc)
+            .ThenBy(x => x.Origin)
+            .ThenBy(x => x.Destination)
+            .ToListAsync();
+
+        if (confirmed.Count == 0)
+            return Ok(new { assignedCount = 0, consolidatedGroups = 0, message = "No confirmed bookings available to consolidate." });
+
+        var activeAssignments = await _db.ShipmentAssignments
+            .Include(x => x.Shipment)
+                .ThenInclude(x => x.Packages)
+            .Include(x => x.Vehicle)
+            .Include(x => x.Driver)
+            .Where(x => x.Status == "Active" && x.ReleasedAtUtc == null)
+            .ToListAsync();
+
+        var vehicles = await _db.Vehicles
+            .Where(x => x.IsActive && x.Status == "Available" &&
+                        x.CargoLengthCm.HasValue && x.CargoWidthCm.HasValue && x.CargoHeightCm.HasValue)
+            .OrderBy(x => x.CapacityKg)
+            .ToListAsync();
+
+        var today = DateTime.UtcNow.Date;
+        var drivers = await _db.Drivers
+            .Where(x => x.IsActive && x.Status == "Available" &&
+                        (!x.LicenseExpiryDateUtc.HasValue || x.LicenseExpiryDateUtc.Value.Date >= today))
+            .OrderBy(x => x.Id)
+            .ToListAsync();
+
+        var busyVehicleIds = activeAssignments.Select(a => a.VehicleId).ToHashSet();
+        var busyDriverIds = activeAssignments.Select(a => a.DriverId).ToHashSet();
+
+        static decimal ShipmentWeight(Shipment s) =>
+            s.TotalWeightKg ?? s.Packages.Sum(p => p.WeightKg * p.Quantity);
+
+        static decimal ShipmentVolume(Shipment s) =>
+            s.Packages.Count > 0
+                ? s.Packages.Sum(p => (p.LengthCm * p.WidthCm * p.HeightCm * p.Quantity) / 1000000m)
+                : (s.LengthCm.HasValue && s.WidthCm.HasValue && s.HeightCm.HasValue
+                    ? (s.LengthCm.Value * s.WidthCm.Value * s.HeightCm.Value * Math.Max(1, s.PackageCount ?? 1)) / 1000000m
+                    : 0m);
+
+        static bool FitsShipment(Shipment s, Vehicle v)
+        {
+            var vl = v.CargoLengthCm!.Value;
+            var vw = v.CargoWidthCm!.Value;
+            var vh = v.CargoHeightCm!.Value;
+            if (s.Packages.Count > 0)
+            {
+                return s.Packages.All(p =>
+                    p.Quantity > 0 && p.LengthCm > 0 && p.WidthCm > 0 && p.HeightCm > 0 &&
+                    FitsInsideVehicle(p.LengthCm, p.WidthCm, p.HeightCm, vl, vw, vh));
+            }
+            return s.LengthCm.HasValue && s.WidthCm.HasValue && s.HeightCm.HasValue &&
+                   s.LengthCm.Value > 0 && s.WidthCm.Value > 0 && s.HeightCm.Value > 0 &&
+                   FitsInsideVehicle(s.LengthCm.Value, s.WidthCm.Value, s.HeightCm.Value, vl, vw, vh);
+        }
+
+        static bool SameHubAndNearbyDate(Shipment a, Shipment b) =>
+            string.Equals(a.Origin?.Trim(), b.Origin?.Trim(), StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(a.Destination?.Trim(), b.Destination?.Trim(), StringComparison.OrdinalIgnoreCase) &&
+            a.ExpectedDeliveryUtc.HasValue &&
+            b.ExpectedDeliveryUtc.HasValue &&
+            Math.Abs((a.ExpectedDeliveryUtc.Value.Date - b.ExpectedDeliveryUtc.Value.Date).TotalDays) <= 1;
+
+        var created = new List<object>();
+        var usedVehiclePool = new HashSet<long>();
+
+        foreach (var shipment in confirmed)
+        {
+            var reqWeight = ShipmentWeight(shipment);
+            var reqVolume = ShipmentVolume(shipment);
+            if (reqWeight <= 0) continue;
+
+            // 1. Try existing active cluster on same hub route & within +-1 day
+            ShipmentAssignment? matchedCluster = null;
+            foreach (var group in activeAssignments.GroupBy(a => a.VehicleId))
+            {
+                var sample = group.First();
+                if (!sample.Vehicle.IsActive || sample.Vehicle.Status != "Available" ||
+                    !sample.Driver.IsActive || sample.Driver.Status != "Available")
+                    continue;
+
+                if (!group.All(a => SameHubAndNearbyDate(a.Shipment, shipment)))
+                    continue;
+
+                var vLen = sample.Vehicle.CargoLengthCm ?? 0m;
+                var vWid = sample.Vehicle.CargoWidthCm ?? 0m;
+                var vHgt = sample.Vehicle.CargoHeightCm ?? 0m;
+                if (vLen <= 0 || vWid <= 0 || vHgt <= 0 || !FitsShipment(shipment, sample.Vehicle))
+                    continue;
+
+                var usedW = group.Sum(a => ShipmentWeight(a.Shipment));
+                var usedV = group.Sum(a => ShipmentVolume(a.Shipment));
+                var vVol = (vLen * vWid * vHgt) / 1000000m;
+
+                if (usedW + reqWeight <= sample.Vehicle.CapacityKg && usedV + reqVolume <= vVol)
+                {
+                    matchedCluster = sample;
+                    break;
+                }
+            }
+
+            long targetVehicleId;
+            long targetDriverId;
+
+            if (matchedCluster != null)
+            {
+                targetVehicleId = matchedCluster.VehicleId;
+                targetDriverId = matchedCluster.DriverId;
+            }
+            else
+            {
+                var freeVehicle = vehicles.FirstOrDefault(v =>
+                    !busyVehicleIds.Contains(v.Id) &&
+                    v.CapacityKg >= reqWeight &&
+                    ((v.CargoLengthCm!.Value * v.CargoWidthCm!.Value * v.CargoHeightCm!.Value) / 1000000m) >= reqVolume &&
+                    FitsShipment(shipment, v));
+
+                var freeDriver = drivers.FirstOrDefault(d => !busyDriverIds.Contains(d.Id));
+                if (freeVehicle == null || freeDriver == null)
+                    continue;
+
+                targetVehicleId = freeVehicle.Id;
+                targetDriverId = freeDriver.Id;
+                busyVehicleIds.Add(targetVehicleId);
+                busyDriverIds.Add(targetDriverId);
+            }
+
+            var newAssignment = new ShipmentAssignment
+            {
+                ShipmentId = shipment.Id,
+                VehicleId = targetVehicleId,
+                DriverId = targetDriverId,
+                AssignedAtUtc = DateTime.UtcNow,
+                Status = "Active",
+                Shipment = shipment,
+                Vehicle = vehicles.FirstOrDefault(v => v.Id == targetVehicleId) ?? activeAssignments.First(a => a.VehicleId == targetVehicleId).Vehicle,
+                Driver = drivers.FirstOrDefault(d => d.Id == targetDriverId) ?? activeAssignments.First(a => a.DriverId == targetDriverId).Driver
+            };
+
+            _db.ShipmentAssignments.Add(newAssignment);
+            shipment.Status = "Assigned";
+            activeAssignments.Add(newAssignment);
+            usedVehiclePool.Add(targetVehicleId);
+
+            _db.AuditLogs.Add(new AuditLog
+            {
+                UserId = UserId(),
+                Action = "SHIPMENT_AUTO_CONSOLIDATED",
+                EntityType = "Shipment",
+                EntityId = shipment.Id.ToString(),
+                Details = $"Auto-assigned VehicleId={targetVehicleId}; DriverId={targetDriverId}; Route={shipment.Origin}->{shipment.Destination}",
+                CreatedAtUtc = DateTime.UtcNow
+            });
+
+            created.Add(new
+            {
+                shipmentId = shipment.Id,
+                trackingNumber = shipment.TrackingNumber,
+                vehicleId = targetVehicleId,
+                driverId = targetDriverId
+            });
+        }
+
+        await _db.SaveChangesAsync();
+        await tx.CommitAsync();
+
+        return Ok(new
+        {
+            assignedCount = created.Count,
+            consolidatedGroups = usedVehiclePool.Count,
+            assignments = created,
+            message = created.Count > 0
+                ? $"Auto-assigned {created.Count} shipment(s) across {usedVehiclePool.Count} consolidated vehicle route(s)."
+                : "No eligible confirmed bookings matched available capacity."
+        });
+    }
+
+    [HttpPost("assignments/auto-assign-pending")]
+    public async Task<IActionResult> AutoAssignPending()
+    {
+        if (!await Allowed("fleet.assignments.manage")) return Forbid();
+
+        var confirmed = await _db.Shipments
+            .Include(x => x.Packages)
+            .Where(x => x.Status == "Confirmed")
+            .OrderBy(x => x.PickupDateUtc ?? x.ExpectedDeliveryUtc ?? x.CreatedAtUtc)
+            .ToListAsync();
+
+        var createdCount = 0;
+        foreach (var shipment in confirmed)
+        {
+            var assigned = await CargoAutoAssignmentService.AutoAssignAsync(_db, shipment, "PendingApproval");
+            if (assigned != null) createdCount++;
+        }
+
+        return Ok(new
+        {
+            assignedCount = createdCount,
+            message = createdCount > 0
+                ? $"Auto-assigned {createdCount} booking(s) for dispatcher approval."
+                : "No unassigned confirmed bookings found or no capacity available."
+        });
+    }
+
+    [HttpPost("assignments/{id:long}/approve")]
+    public async Task<IActionResult> ApproveAssignment(long id)
+    {
+        if (!await Allowed("fleet.assignments.manage")) return Forbid();
+
+        var assignment = await _db.ShipmentAssignments
+            .Include(x => x.Shipment)
+            .Include(x => x.Vehicle)
+            .Include(x => x.Driver)
+            .FirstOrDefaultAsync(x => x.Id == id);
+
+        if (assignment == null)
+            return NotFound(new { message = "Assignment not found." });
+
+        if (assignment.Status != "PendingApproval" || assignment.ReleasedAtUtc != null)
+            return Conflict(new { message = "Only pending assignments can be approved." });
+
+        assignment.Status = "Active";
+        assignment.Shipment.Status = "Assigned";
+        assignment.Vehicle.Status = "Assigned";
+        assignment.Driver.Status = "Assigned";
+
+        await _db.SaveChangesAsync();
+        await EWayBillAutoService.EnsureForShipmentAsync(_db, assignment.Shipment, assignment.Vehicle, assignment.Driver);
+
+        return Ok(new
+        {
+            assignment.Id,
+            assignment.Status,
+            message = $"Approved cargo assignment for {assignment.Shipment.TrackingNumber} on {assignment.Vehicle.RegistrationNumber}."
+        });
+    }
+
+    [HttpPost("assignments/{id:long}/reject")]
+    public async Task<IActionResult> RejectAssignment(long id)
+    {
+        if (!await Allowed("fleet.assignments.manage")) return Forbid();
+
+        var assignment = await _db.ShipmentAssignments
+            .Include(x => x.Shipment)
+            .FirstOrDefaultAsync(x => x.Id == id);
+
+        if (assignment == null)
+            return NotFound(new { message = "Assignment not found." });
+
+        if (assignment.Status != "PendingApproval" || assignment.ReleasedAtUtc != null)
+            return Conflict(new { message = "Only pending assignments can be rejected." });
+
+        assignment.Status = "Rejected";
+        assignment.ReleasedAtUtc = DateTime.UtcNow;
+        if (assignment.Shipment.Status == "Assigned")
+            assignment.Shipment.Status = "Confirmed";
+
+        await _db.SaveChangesAsync();
+
+        return Ok(new { message = $"Rejected pending assignment for {assignment.Shipment.TrackingNumber}." });
+    }
+
+    [HttpPost("assignments/merge")]
+    public async Task<IActionResult> MergeCargoAssignment([FromBody] MergeAssignmentRequest request)
+    {
+        if (!await Allowed("fleet.assignments.manage")) return Forbid();
+
+        var source = await _db.ShipmentAssignments
+            .Include(x => x.Shipment).ThenInclude(s => s.Packages)
+            .Include(x => x.Vehicle)
+            .Include(x => x.Driver)
+            .FirstOrDefaultAsync(x => x.Id == request.SourceAssignmentId && x.ReleasedAtUtc == null &&
+                (x.Status == "PendingApproval" || x.Status == "Active"));
+
+        if (source == null)
+            return NotFound(new { message = "Source assignment not found or already closed." });
+
+        var targetVehicle = await _db.Vehicles
+            .FirstOrDefaultAsync(x => x.Id == request.TargetVehicleId && x.IsActive &&
+                x.Status != "Maintenance" && x.Status != "Inactive");
+
+        if (targetVehicle == null)
+            return BadRequest(new { message = "Target vehicle is not active or available." });
+
+        var existingOnTarget = await _db.ShipmentAssignments
+            .Include(x => x.Shipment).ThenInclude(s => s.Packages)
+            .Include(x => x.Driver)
+            .Where(x => x.VehicleId == targetVehicle.Id && x.Id != source.Id &&
+                x.ReleasedAtUtc == null && (x.Status == "Active" || x.Status == "PendingApproval"))
+            .ToListAsync();
+
+        var reqWeight = CargoAutoAssignmentService.ShipmentWeight(source.Shipment);
+        var usedWeight = existingOnTarget.Sum(x => CargoAutoAssignmentService.ShipmentWeight(x.Shipment));
+        if (usedWeight + reqWeight > targetVehicle.CapacityKg)
+            return BadRequest(new { message = $"Target vehicle {targetVehicle.RegistrationNumber} lacks payload capacity ({targetVehicle.CapacityKg - usedWeight:0.#} kg remaining)." });
+
+        if (!CargoAutoAssignmentService.FitsShipment(source.Shipment, targetVehicle))
+            return BadRequest(new { message = $"Cargo dimensions do not fit inside {targetVehicle.RegistrationNumber}." });
+
+        long? targetDriverId = existingOnTarget.FirstOrDefault()?.DriverId;
+        if (!targetDriverId.HasValue)
+        {
+            var today = DateTime.UtcNow.Date;
+            var availableDriver = await _db.Drivers
+                .Where(d => d.IsActive && d.Status == "Available" &&
+                    (!d.LicenseExpiryDateUtc.HasValue || d.LicenseExpiryDateUtc.Value.Date >= today))
+                .OrderByDescending(d => d.AssignedVehicleId == targetVehicle.Id)
+                .ThenBy(d => d.Id)
+                .FirstOrDefaultAsync();
+            if (availableDriver == null)
+                return BadRequest(new { message = "No available driver with a valid licence for the target vehicle." });
+            targetDriverId = availableDriver.Id;
+        }
+
+        var oldVehicleId = source.VehicleId;
+        var oldDriverId = source.DriverId;
+
+        source.VehicleId = targetVehicle.Id;
+        source.DriverId = targetDriverId.Value;
+
+        if (request.ApproveAfterMerge || source.Status == "Active")
+        {
+            source.Status = "Active";
+            source.Shipment.Status = "Assigned";
+            targetVehicle.Status = "Assigned";
+            var targetDriver = await _db.Drivers.FirstOrDefaultAsync(d => d.Id == targetDriverId.Value);
+            if (targetDriver != null) targetDriver.Status = "Assigned";
+        }
+
+        await _db.SaveChangesAsync();
+
+        // Free old vehicle/driver if no active assignments remain on them
+        if (oldVehicleId != targetVehicle.Id &&
+            !await _db.ShipmentAssignments.AnyAsync(a => a.VehicleId == oldVehicleId && a.Status == "Active" && a.ReleasedAtUtc == null))
+        {
+            var oldVehicle = await _db.Vehicles.FirstOrDefaultAsync(v => v.Id == oldVehicleId);
+            if (oldVehicle != null && oldVehicle.Status == "Assigned") oldVehicle.Status = "Available";
+        }
+
+        if (oldDriverId != targetDriverId.Value &&
+            !await _db.ShipmentAssignments.AnyAsync(a => a.DriverId == oldDriverId && a.Status == "Active" && a.ReleasedAtUtc == null))
+        {
+            var oldDriver = await _db.Drivers.FirstOrDefaultAsync(d => d.Id == oldDriverId);
+            if (oldDriver != null && oldDriver.Status == "Assigned") oldDriver.Status = "Available";
+        }
+
+        await _db.SaveChangesAsync();
+
+        var mergedDriver = await _db.Drivers.FirstOrDefaultAsync(d => d.Id == targetDriverId.Value);
+        await EWayBillAutoService.EnsureForShipmentAsync(_db, source.Shipment, targetVehicle, mergedDriver);
+
+        return Ok(new
+        {
+            source.Id,
+            source.Status,
+            vehicleId = targetVehicle.Id,
+            message = $"Merged {source.Shipment.TrackingNumber} onto {targetVehicle.RegistrationNumber}."
+        });
+    }
 }
 
 public sealed class VehicleRequest
@@ -828,5 +1207,12 @@ public sealed class AssignmentRequest
 public sealed class StatusRequest
 {
     public string Status { get; set; } = "";
+}
+
+public sealed class MergeAssignmentRequest
+{
+    public long SourceAssignmentId { get; set; }
+    public long TargetVehicleId { get; set; }
+    public bool ApproveAfterMerge { get; set; } = true;
 }
 

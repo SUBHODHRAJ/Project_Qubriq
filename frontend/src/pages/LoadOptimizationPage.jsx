@@ -36,7 +36,13 @@ export default function LoadOptimizationPage() {
         [assignments, selectedKey]
     );
 
-    const totalUnits = (selected?.packages || []).reduce(
+    const activePackages = selected?.consolidatedPackages?.length
+        ? selected.consolidatedPackages
+        : (selected?.packages || []);
+    const consolidatedShipments = selected?.consolidatedShipments || [];
+    const isConsolidatedLoad = consolidatedShipments.length > 1;
+
+    const totalUnits = activePackages.reduce(
         (sum, item) => sum + Number(item.quantity || 0), 0
     );
 
@@ -173,7 +179,7 @@ export default function LoadOptimizationPage() {
                         <option value="">{loading ? "Loading assignments..." : "Select an active assignment"}</option>
                         {assignments.map(x => (
                             <option key={`${x.shipmentId}:${x.vehicleId}`} value={`${x.shipmentId}:${x.vehicleId}`}>
-                                {x.trackingNumber} · {x.origin} → {x.destination} · {x.registrationNumber}
+                                {x.trackingNumber} · {x.origin} → {x.destination} · {x.registrationNumber}{(x.consolidatedShipments?.length || 0) > 1 ? ` (Consolidated: ${x.consolidatedShipments.length} shipments)` : ""}
                             </option>
                         ))}
                     </select>
@@ -207,18 +213,29 @@ export default function LoadOptimizationPage() {
                 <>
                     <div className="load-section-card">
                         <div className="load-section-heading">
-                            <div><span className="load-step">02</span><h2>Registered shipment packages</h2></div>
-                            <span className="load-unit-note">{selected.packages?.length || 0} groups · {totalUnits} units</span>
+                            <div><span className="load-step">02</span><h2>{isConsolidatedLoad ? "Consolidated cargo packages" : "Registered shipment packages"}</h2></div>
+                            <span className="load-unit-note">{activePackages.length} groups · {totalUnits} units</span>
                         </div>
+                        {isConsolidatedLoad && (
+                            <div className="load-alert load-alert-success" style={{ marginBottom: 12 }}>
+                                <strong>Consolidated multi-customer load on {selected.registrationNumber}:</strong>{" "}
+                                {consolidatedShipments.map(cs => `${cs.trackingNumber} (${cs.customerName || "Customer"}, ${cs.packageCount} units)`).join(" + ")}
+                            </div>
+                        )}
                         <p className="load-helper">
-                            These are saved package records. Edit dimensions, quantity or fragile handling in the shipment details workflow.
+                            {isConsolidatedLoad
+                                ? "All active shipments sharing this vehicle are combined into one 3D cargo load so you can visualize and optimize them together."
+                                : "These are saved package records. Edit dimensions, quantity or fragile handling in the shipment details workflow."}
                         </p>
                         <div className="load-table-wrap">
                             <table className="load-placement-table db-package-table">
-                                <thead><tr><th>Package</th><th>Category</th><th>Quantity</th><th>Dimensions (L × W × H)</th><th>Unit weight</th><th>Handling</th></tr></thead>
+                                <thead><tr>{isConsolidatedLoad && <th>Shipment / Customer</th>}<th>Package</th><th>Category</th><th>Quantity</th><th>Dimensions (L × W × H)</th><th>Unit weight</th><th>Handling</th></tr></thead>
                                 <tbody>
-                                    {(selected.packages || []).map(p => (
-                                        <tr key={p.id}>
+                                    {activePackages.map(p => (
+                                        <tr key={`${p.shipmentId || selected.shipmentId}-${p.id}`}>
+                                            {isConsolidatedLoad && (
+                                                <td><strong>{p.trackingNumber}</strong><small>{p.customerName || "Customer"}</small></td>
+                                            )}
                                             <td><strong>{p.packageCode || `PKG-${p.id}`}</strong><small>{p.description}</small></td>
                                             <td>{p.category || "—"}</td>
                                             <td>{p.quantity}</td>
@@ -227,13 +244,13 @@ export default function LoadOptimizationPage() {
                                             <td>{p.isFragile ? "Fragile" : "Standard"}</td>
                                         </tr>
                                     ))}
-                                    {!selected.packages?.length && <tr><td colSpan="6">No package records. Add package groups before optimization.</td></tr>}
+                                    {!activePackages.length && <tr><td colSpan={isConsolidatedLoad ? 7 : 6}>No package records. Add package groups before optimization.</td></tr>}
                                 </tbody>
                             </table>
                         </div>
                         <div className="db-optimization-actions">
                             <button type="button" className="load-run-button" onClick={runOptimization}
-                                disabled={running || !vehicleReady || !selected.packages?.length}>
+                                disabled={running || !vehicleReady || !activePackages.length}>
                                 {running ? "Calculating 3D load..." : "Run 3D cargo optimization"}
                             </button>
                         </div>
@@ -289,43 +306,6 @@ export default function LoadOptimizationPage() {
                             <span>{response.placements?.length || 0} placements</span>
                         </div>
                         <LoadScene3D response={response} />
-                    </div>
-                    <div className="load-detail-grid">
-                        <div className="load-detail-card">
-                            <h3>Unplaced packages</h3>
-                            {response.unplacedItems?.length ? (
-                                <div className="load-unplaced-list">
-                                    {response.unplacedItems.map((x, i) => (
-                                        <div className="load-unplaced-item" key={`${x.packageId}-${x.unitNumber}-${i}`}>
-                                            <strong>{x.description || x.packageId} · Unit {x.unitNumber}</strong><span>{x.reason}</span>
-                                        </div>
-                                    ))}
-                                </div>
-                            ) : <p className="load-no-items">All package units were placed.</p>}
-                        </div>
-                        <div className="load-detail-card">
-                            <h3>Optimization warnings</h3>
-                            {response.warnings?.length ? <ul className="load-warning-list">{response.warnings.map((w, i) => <li key={i}>{w}</li>)}</ul> : <p className="load-no-items">No warnings reported.</p>}
-                        </div>
-                    </div>
-                    <div className="load-detail-card load-placement-card">
-                        <h3>Package placement coordinates</h3>
-                        <div className="load-table-wrap">
-                            <table className="load-placement-table">
-                                <thead><tr><th>Package</th><th>Unit</th><th>Position X / Y / Z</th><th>Placed dimensions L / W / H</th><th>Weight</th><th>Orientation</th></tr></thead>
-                                <tbody>
-                                    {(response.placements || []).map((x, i) => (
-                                        <tr key={`${x.packageId}-${x.unitNumber}-${i}`}>
-                                            <td>{x.description || x.packageId}</td><td>{x.unitNumber}</td>
-                                            <td>{x.x} / {x.y} / {x.z} cm</td>
-                                            <td>{x.lengthCm} × {x.widthCm} × {x.heightCm} cm</td>
-                                            <td>{x.weightKg} kg</td><td>{x.orientation}</td>
-                                        </tr>
-                                    ))}
-                                    {!response.placements?.length && <tr><td colSpan="6">No packages were placed.</td></tr>}
-                                </tbody>
-                            </table>
-                        </div>
                     </div>
                 </div>
             )}

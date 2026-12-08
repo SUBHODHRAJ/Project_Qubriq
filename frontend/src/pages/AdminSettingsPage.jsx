@@ -1,17 +1,37 @@
-﻿import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import AnalyticsPage from "./AnalyticsPage";
 import GeneralSettings from "./GeneralSettings";
 import FinancePage from "./FinancePage";
+import CustomersPage from "./CustomersPage";
+import UsersPage from "./UsersPage";
 import "../styles/settings-workspace.css";
 
 const tabs = [
     { id: "analytics", label: "Analytics" },
+    { id: "customers", label: "Customers" },
     { id: "finance", label: "Finance" },
+    { id: "users", label: "Users & Audit" },
     { id: "general", label: "General Settings" }
 ];
 
 export default function AdminSettingsPage() {
-    const [activeTab, setActiveTab] = useState("analytics");
+    const [searchParams, setSearchParams] = useSearchParams();
+    const tabParam = searchParams.get("tab");
+    const [activeTab, setActiveTab] = useState(
+        tabs.some(t => t.id === tabParam) ? tabParam : "analytics"
+    );
+
+    useEffect(() => {
+        if (tabParam && tabs.some(t => t.id === tabParam)) {
+            setActiveTab(tabParam);
+        }
+    }, [tabParam]);
+
+    function selectTab(id) {
+        setActiveTab(id);
+        setSearchParams({ tab: id }, { replace: true });
+    }
 
     return (
         <section className="module-page settings-workspace">
@@ -19,7 +39,7 @@ export default function AdminSettingsPage() {
                 <div>
                     <span className="settings-eyebrow">ADMINISTRATION</span>
                     <h1>Settings & Business Intelligence</h1>
-                    <p>Manage platform settings, operational analytics and financial records.</p>
+                    <p>Manage platform settings, customers, users & audit, operational analytics and financial records.</p>
                 </div>
             </div>
 
@@ -29,7 +49,7 @@ export default function AdminSettingsPage() {
                         key={tab.id}
                         type="button"
                         className={`settings-tab ${activeTab === tab.id ? "active" : ""}`}
-                        onClick={() => setActiveTab(tab.id)}
+                        onClick={() => selectTab(tab.id)}
                         aria-current={activeTab === tab.id ? "page" : undefined}
                     >
                         {tab.label}
@@ -39,7 +59,9 @@ export default function AdminSettingsPage() {
 
             <div className="settings-tab-content">
                 {activeTab === "analytics" && <AnalyticsPage />}
+                {activeTab === "customers" && <CustomersPage />}
                 {activeTab === "finance" && <FinancePage />}
+                {activeTab === "users" && <UsersPage />}
                 {activeTab === "general" && <GeneralSettings />}
             </div>
         </section>

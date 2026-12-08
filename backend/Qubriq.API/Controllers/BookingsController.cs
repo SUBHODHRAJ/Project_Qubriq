@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Qubriq.API.Data;
 using Qubriq.API.DTOs;
 using Qubriq.API.Models;
+using Qubriq.API.Services;
 
 namespace Qubriq.API.Controllers;
 
@@ -279,6 +280,13 @@ public class BookingsController : ControllerBase
             await _db.SaveChangesAsync();
         }
 
+        var autoAssignment = await CargoAutoAssignmentService.AutoAssignAsync(
+            _db,
+            shipment,
+            initialStatus: "PendingApproval");
+
+        var autoBill = await EWayBillAutoService.EnsureForShipmentAsync(_db, shipment);
+
         return CreatedAtAction(
             nameof(GetBookings),
             new { },
@@ -287,7 +295,12 @@ public class BookingsController : ControllerBase
                 shipment.Id,
                 shipment.TrackingNumber,
                 shipment.Status,
-                message = "Booking created successfully."
+                autoAssigned = autoAssignment != null,
+                assignmentStatus = autoAssignment?.Status,
+                eWayBillNumber = autoBill?.BillNumber,
+                message = autoAssignment != null
+                    ? "Booking created, E-Way Bill generated, and cargo auto-assigned for approval."
+                    : "Booking created and E-Way Bill generated."
             });
     }
 }

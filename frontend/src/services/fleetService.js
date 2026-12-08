@@ -42,6 +42,22 @@ export const fleetService = {
         method: "POST",
         body: JSON.stringify(data)
     }),
+    autoConsolidate: () => apiRequest(`${BASE}/assignments/auto-consolidate`, {
+        method: "POST"
+    }),
+    autoAssignPending: () => apiRequest(`${BASE}/assignments/auto-assign-pending`, {
+        method: "POST"
+    }),
+    approveAssignment: (id) => apiRequest(`${BASE}/assignments/${id}/approve`, {
+        method: "POST"
+    }),
+    rejectAssignment: (id) => apiRequest(`${BASE}/assignments/${id}/reject`, {
+        method: "POST"
+    }),
+    mergeAssignment: (data) => apiRequest(`${BASE}/assignments/merge`, {
+        method: "POST",
+        body: JSON.stringify(data)
+    }),
     releaseAssignment: (id) => apiRequest(`${BASE}/assignments/${id}/release`, {
         method: "POST"
     }),

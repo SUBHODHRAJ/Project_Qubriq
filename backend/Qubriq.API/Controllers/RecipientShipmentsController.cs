@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Qubriq.API.Data;
 using Qubriq.API.Models;
+using Qubriq.API.Services;
 
 namespace Qubriq.API.Controllers;
 
@@ -211,17 +212,7 @@ public class RecipientShipmentsController : ControllerBase
 
         if (canonicalStatus == "Delivered")
         {
-            var activeAssignment = await _db.ShipmentAssignments
-                .FirstOrDefaultAsync(a =>
-                    a.ShipmentId == shipment.Id &&
-                    a.Status == "Active" &&
-                    a.ReleasedAtUtc == null);
-
-            if (activeAssignment != null)
-            {
-                activeAssignment.Status = "Completed";
-                activeAssignment.ReleasedAtUtc = DateTime.UtcNow;
-            }
+            await ShipmentCompletionService.CompleteShipmentTransitAsync(_db, shipment.Id, recipientConfirmed: false);
         }
 
         _db.AuditLogs.Add(new AuditLog
@@ -433,6 +424,7 @@ public class RecipientShipmentsController : ControllerBase
         });
 
         await _db.SaveChangesAsync();
+        await ShipmentCompletionService.CompleteShipmentTransitAsync(_db, id, recipientConfirmed: true);
         await transaction.CommitAsync();
 
         return Ok(new

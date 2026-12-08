@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Qubriq.API.Data;
 using Qubriq.API.Models;
+using Qubriq.API.Services;
 
 namespace Qubriq.API.Controllers;
 
@@ -38,6 +39,7 @@ public class EWayBillsController : ControllerBase
     private static string EffectiveStatus(EWayBill bill)
     {
         if (bill.Status == "Cancelled") return "Cancelled";
+        if (bill.Status == "Completed") return "Completed";
         if (bill.Status == "Draft") return "Draft";
 
         return bill.ValidUntilUtc < DateTime.UtcNow
@@ -45,10 +47,31 @@ public class EWayBillsController : ControllerBase
             : "Active";
     }
 
+    private async Task EnsureMissingBillsForConfirmedShipmentsAsync()
+    {
+        var shipmentIdsWithBills = await _db.EWayBills
+            .Where(b => b.Status != "Cancelled")
+            .Select(b => b.ShipmentId)
+            .Distinct()
+            .ToListAsync();
+
+        var missing = await _db.Shipments
+            .Where(s => !shipmentIdsWithBills.Contains(s.Id) &&
+                        s.Status != "Draft" &&
+                        s.Status != "Cancelled" &&
+                        s.Status != "Rejected")
+            .ToListAsync();
+
+        foreach (var shipment in missing)
+            await EWayBillAutoService.EnsureForShipmentAsync(_db, shipment);
+    }
+
     [HttpGet]
     public async Task<IActionResult> GetAll()
     {
         if (!await IsActiveUser()) return Forbid();
+
+        await EnsureMissingBillsForConfirmedShipmentsAsync();
 
         var bills = await _db.EWayBills
             .AsNoTracking()
@@ -83,6 +106,8 @@ public class EWayBillsController : ControllerBase
     {
         if (!await IsActiveUser()) return Forbid();
 
+        await EnsureMissingBillsForConfirmedShipmentsAsync();
+
         var bills = await _db.EWayBills
             .AsNoTracking()
             .ToListAsync();
@@ -100,6 +125,7 @@ public class EWayBillsController : ControllerBase
                 x.ValidUntilUtc <= now.AddDays(2)),
             expired = bills.Count(x =>
                 x.Status == "Active" && x.ValidUntilUtc < now),
+            completed = bills.Count(x => x.Status == "Completed"),
             cancelled = bills.Count(x => x.Status == "Cancelled"),
             draft = bills.Count(x => x.Status == "Draft")
         });

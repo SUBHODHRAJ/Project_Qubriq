@@ -58,6 +58,8 @@ public class DeliveryOperationsController : ControllerBase
             from assignment in _db.ShipmentAssignments.AsNoTracking()
             join shipment in _db.Shipments.AsNoTracking()
                 on assignment.ShipmentId equals shipment.Id
+            join customer in _db.Customers.AsNoTracking()
+                on shipment.CustomerId equals customer.Id
             join driver in _db.Drivers.AsNoTracking()
                 on assignment.DriverId equals driver.Id
             join vehicle in _db.Vehicles.AsNoTracking()
@@ -72,14 +74,23 @@ public class DeliveryOperationsController : ControllerBase
                 assignment.AssignedAtUtc,
                 AssignmentStatus = assignment.Status,
                 shipment.TrackingNumber,
+                CustomerName = customer.CompanyName,
+                shipment.CargoName,
                 shipment.Origin,
                 shipment.Destination,
                 ShipmentStatus = shipment.Status,
                 shipment.ExpectedDeliveryUtc,
+                PackageCount = _db.ShipmentPackages
+                    .Where(p => p.ShipmentId == shipment.Id)
+                    .Sum(p => (int?)p.Quantity) ?? shipment.PackageCount ?? 1,
+                PackageGroupsCount = _db.ShipmentPackages
+                    .Count(p => p.ShipmentId == shipment.Id),
+                TotalWeightKg = shipment.TotalWeightKg ?? 0m,
                 DriverName = driver.FullName,
                 DriverPhone = driver.Phone,
                 VehicleRegistration = vehicle.RegistrationNumber,
-                VehicleType = vehicle.VehicleType
+                VehicleType = vehicle.VehicleType,
+                VehicleCapacityKg = vehicle.CapacityKg
             };
 
         var rows = await query
@@ -102,6 +113,8 @@ public class DeliveryOperationsController : ControllerBase
 
             rows = rows.Where(x =>
                 (x.TrackingNumber ?? "").Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                (x.CustomerName ?? "").Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                (x.CargoName ?? "").Contains(term, StringComparison.OrdinalIgnoreCase) ||
                 (x.Origin ?? "").Contains(term, StringComparison.OrdinalIgnoreCase) ||
                 (x.Destination ?? "").Contains(term, StringComparison.OrdinalIgnoreCase) ||
                 (x.DriverName ?? "").Contains(term, StringComparison.OrdinalIgnoreCase) ||

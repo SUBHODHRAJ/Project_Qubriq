@@ -1,4 +1,4 @@
-﻿using System.Data;
+using System.Data;
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.AspNetCore.Authorization;
@@ -163,5 +163,74 @@ public class AdminBootstrapController : ControllerBase
                 message = "Account creation conflicted with existing database data."
             });
         }
+    }
+
+    [Authorize(Roles = "Admin")]
+    [HttpPost("demo/reset-packages")]
+    public async Task<IActionResult> ResetDemoPackages()
+    {
+        var isDemoMode = _environment.IsEnvironment("Demo") ||
+            string.Equals(Environment.GetEnvironmentVariable("QUBRIQ_DB_MODE"), "Demo", StringComparison.OrdinalIgnoreCase);
+        if (!isDemoMode)
+            return Forbid();
+
+        await _db.PackagePlacements.ExecuteDeleteAsync();
+        await _db.LoadingPlanApprovals.ExecuteDeleteAsync();
+        await _db.OptimizationRuns.ExecuteDeleteAsync();
+        await _db.ShipmentPackages.ExecuteDeleteAsync();
+        await _db.DeliveryProofs.ExecuteDeleteAsync();
+        await _db.ShipmentRecipients.ExecuteDeleteAsync();
+        await _db.RoutePlans.ExecuteDeleteAsync();
+        await _db.EWayBills.ExecuteDeleteAsync();
+        await _db.ShipmentAssignments.ExecuteDeleteAsync();
+        await _db.Shipments.ExecuteDeleteAsync();
+        await _db.NetworkDisruptions.ExecuteDeleteAsync();
+
+        await _db.Vehicles.ExecuteUpdateAsync(s => s.SetProperty(v => v.Status, "Available"));
+        await _db.Drivers.ExecuteUpdateAsync(s => s.SetProperty(d => d.Status, "Available"));
+
+        return Ok(new { message = "All demo shipments, packages, assignments, and disruptions have been cleared." });
+    }
+
+    [Authorize(Roles = "Admin")]
+    [HttpPost("demo/reset-all")]
+    public async Task<IActionResult> ResetDemoAll()
+    {
+        var isDemoMode = _environment.IsEnvironment("Demo") ||
+            string.Equals(Environment.GetEnvironmentVariable("QUBRIQ_DB_MODE"), "Demo", StringComparison.OrdinalIgnoreCase);
+        if (!isDemoMode)
+            return Forbid();
+
+        var adminId = await _db.Users
+            .Where(u => u.Email == "admin@qubriq.local")
+            .Select(u => u.Id)
+            .FirstOrDefaultAsync();
+
+        await _db.PackagePlacements.ExecuteDeleteAsync();
+        await _db.LoadingPlanApprovals.ExecuteDeleteAsync();
+        await _db.OptimizationRuns.ExecuteDeleteAsync();
+        await _db.ShipmentPackages.ExecuteDeleteAsync();
+        await _db.DeliveryProofs.ExecuteDeleteAsync();
+        await _db.ShipmentRecipients.ExecuteDeleteAsync();
+        await _db.RoutePlans.ExecuteDeleteAsync();
+        await _db.EWayBills.ExecuteDeleteAsync();
+        await _db.ShipmentAssignments.ExecuteDeleteAsync();
+        await _db.SupportMessages.ExecuteDeleteAsync();
+        await _db.SupportConversations.ExecuteDeleteAsync();
+        await _db.Payments.ExecuteDeleteAsync();
+        await _db.Invoices.ExecuteDeleteAsync();
+        await _db.Expenses.ExecuteDeleteAsync();
+        await _db.Shipments.ExecuteDeleteAsync();
+        await _db.NetworkDisruptions.ExecuteDeleteAsync();
+
+        await _db.Drivers.ExecuteDeleteAsync();
+        await _db.Vehicles.ExecuteDeleteAsync();
+        await _db.Customers.ExecuteDeleteAsync();
+        await _db.AuditLogs.ExecuteDeleteAsync();
+        await _db.ExternalLogins.Where(x => x.UserId != adminId).ExecuteDeleteAsync();
+        await _db.UserRoles.Where(x => x.UserId != adminId).ExecuteDeleteAsync();
+        await _db.Users.Where(x => x.Id != adminId).ExecuteDeleteAsync();
+
+        return Ok(new { message = "All customers, non-admin logins, shipments, packages, and fleet details have been removed." });
     }
 }

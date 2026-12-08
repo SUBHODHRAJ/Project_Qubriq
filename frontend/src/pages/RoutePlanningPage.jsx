@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { routePlanningService } from "../services/routePlanningService";
 import { ConfirmDialog, useToast } from "../components/ui";
-import RouteSimulator, { estimateRouteMetrics } from "../components/RouteSimulator";
+import { estimateRouteMetrics } from "../components/RouteSimulator";
+import TimeOptimizedRouteMap from "../components/TimeOptimizedRouteMap";
+import { resolveHubCode, findTimeOptimizedAndAlternateRoute } from "../utils/hubGraphSimulation";
 import "../styles/dashboard.css";
 import "../styles/route-planning.css";
 
@@ -64,6 +66,7 @@ function RoutePlanningPage() {
     const [statusBusy, setStatusBusy] = useState(false);
     const toast = useToast();
     const [statusFilter, setStatusFilter] = useState("All");
+    const [selectedTransitId, setSelectedTransitId] = useState("");
     const [form, setForm] = useState(EMPTY_FORM);
 
     const load = useCallback(async () => {
@@ -115,6 +118,49 @@ function RoutePlanningPage() {
         ),
         [shipments]
     );
+
+    useEffect(() => {
+        if (!selectedTransitId && availableShipments.length > 0) {
+            setSelectedTransitId(String(availableShipments[0].id));
+        }
+    }, [availableShipments, selectedTransitId]);
+
+    const selectedTransit = useMemo(
+        () => availableShipments.find(item => String(item.id) === String(selectedTransitId)) || null,
+        [availableShipments, selectedTransitId]
+    );
+
+    const selectedTransitAssignment = useMemo(
+        () => selectedTransit
+            ? activeAssignments.find(a => String(a.shipmentId) === String(selectedTransit.id)) || null
+            : null,
+        [activeAssignments, selectedTransit]
+    );
+
+    const selectedTransitRoute = useMemo(() => {
+        if (!selectedTransit) return null;
+        const fromCode = resolveHubCode(selectedTransit.origin);
+        const toCode = resolveHubCode(selectedTransit.destination);
+        const opt = fromCode && toCode ? findTimeOptimizedAndAlternateRoute(fromCode, toCode) : null;
+        const fastest = opt?.fastest;
+        const est = estimateRouteMetrics(selectedTransit.origin, selectedTransit.destination);
+        const distanceKm = fastest?.feasible && fastest.totalDistanceKm > 0
+            ? fastest.totalDistanceKm
+            : est.distanceKm;
+        const durationMinutes = fastest?.feasible && fastest.totalHours > 0
+            ? Math.round(fastest.totalHours * 60)
+            : est.durationMinutes;
+        return {
+            fromCode,
+            toCode,
+            fastest,
+            alternate: opt?.alternate || null,
+            timeSavedHours: opt?.timeSavedHours || 0,
+            hubPath: fastest?.feasible ? fastest.path : [],
+            distanceKm,
+            durationMinutes
+        };
+    }, [selectedTransit]);
 
     const filteredPlans = useMemo(() => {
         const term = search.trim().toLowerCase();
@@ -268,13 +314,6 @@ function RoutePlanningPage() {
                         disabled={loading}
                     >
                         ↻ Refresh
-                    </button>
-                    <button
-                        type="button"
-                        className="button-primary"
-                        onClick={startCreate}
-                    >
-                        + Create Route Plan
                     </button>
                 </div>
             </header>
@@ -515,6 +554,95 @@ function RoutePlanningPage() {
             )}
 
             {tab === "records" && (
+                <>
+                <section className="route-panel" style={{ marginBottom: 18 }}>
+                    <div className="route-panel-heading route-list-heading">
+                        <div>
+                            <h2>Active Transit Packages — Route &amp; Distance</h2>
+                            <p>Select any active transit package to view its hub-to-hub route, total distance, and estimated transit time.</p>
+                        </div>
+                        {selectedTransit && selectedTransitRoute && (
+                            <button
+                                type="button"
+                                className="button-secondary"
+                                onClick={() => {
+                                    setForm({
+                                        shipmentId: String(selectedTransit.id),
+                                        assignmentId: selectedTransitAssignment ? String(selectedTransitAssignment.id) : "",
+                                        plannedDistanceKm: String(selectedTransitRoute.distanceKm),
+                                        estimatedDurationMinutes: String(selectedTransitRoute.durationMinutes),
+                                        plannedDepartureUtc: toLocalInput(selectedTransit.pickupDateUtc || new Date().toISOString()),
+                                        notes: selectedTransitRoute.hubPath.length ? `Hub route: ${selectedTransitRoute.hubPath.join(" → ")}` : ""
+                                    });
+                                    setTab("form");
+                                }}
+                            >
+                                Save to Route Register
+                            </button>
+                        )}
+                    </div>
+
+                    <div className="route-form-grid" style={{ marginBottom: 14 }}>
+                        <label className="route-field-wide">
+                            Select Active Transit Package ({availableShipments.length})
+                            <select
+                                value={selectedTransitId}
+                                onChange={e => setSelectedTransitId(e.target.value)}
+                                disabled={!availableShipments.length}
+                            >
+                                {!availableShipments.length && <option value="">No active transit packages</option>}
+                                {availableShipments.map(item => (
+                                    <option key={item.id} value={item.id}>
+                                        {item.trackingNumber} · {item.cargoName || "Cargo"} · {item.origin} → {item.destination} ({item.status})
+                                    </option>
+                                ))}
+                            </select>
+                        </label>
+                    </div>
+
+                    {selectedTransit && selectedTransitRoute && (
+                        <div style={{ display: "grid", gap: 14 }}>
+                            <div className="route-metric-grid" style={{ marginBottom: 0 }}>
+                                <article className="route-metric-card">
+                                    <span>Hub Route</span>
+                                    <strong style={{ fontSize: 15, lineHeight: 1.35 }}>
+                                        {selectedTransitRoute.hubPath.length
+                                            ? selectedTransitRoute.hubPath.join(" → ")
+                                            : `${selectedTransit.origin} → ${selectedTransit.destination}`}
+                                    </strong>
+                                    <small>{selectedTransit.origin} → {selectedTransit.destination}</small>
+                                </article>
+                                <article className="route-metric-card">
+                                    <span>Total Distance</span>
+                                    <strong>{selectedTransitRoute.distanceKm} km</strong>
+                                    <small>Hub corridor road distance</small>
+                                </article>
+                                <article className="route-metric-card">
+                                    <span>Estimated Transit</span>
+                                    <strong>{formatDuration(selectedTransitRoute.durationMinutes)}</strong>
+                                    <small>Base highway duration</small>
+                                </article>
+                                <article className="route-metric-card">
+                                    <span>Fleet Assignment</span>
+                                    <strong style={{ fontSize: 15 }}>
+                                        {selectedTransitAssignment
+                                            ? `${selectedTransitAssignment.vehicle} / ${selectedTransitAssignment.driver}`
+                                            : selectedTransit.status}
+                                    </strong>
+                                    <small>{selectedTransit.cargoName || "Active shipment"}</small>
+                                </article>
+                            </div>
+
+                            <TimeOptimizedRouteMap
+                                fastest={selectedTransitRoute.fastest}
+                                alternate={selectedTransitRoute.alternate}
+                                timeSavedHours={selectedTransitRoute.timeSavedHours}
+                                trackingNumber={selectedTransit.trackingNumber}
+                            />
+                        </div>
+                    )}
+                </section>
+
                 <section className="route-panel">
                     <div className="route-panel-heading route-list-heading">
                         <div>
@@ -657,6 +785,7 @@ function RoutePlanningPage() {
                         </div>
                     )}
                 </section>
+                </>
             )}
 
             <div className="route-disclaimer">

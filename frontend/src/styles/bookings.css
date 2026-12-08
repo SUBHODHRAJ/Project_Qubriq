@@ -509,3 +509,109 @@
         flex: 1;
     }
 }
+
+
+/* =========================================
+   BOOKINGS CARD / BOX GRID
+   ========================================= */
+
+.booking-cards-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
+    gap: 16px;
+    padding: 4px 0 8px;
+}
+
+.booking-box-card {
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    transition: box-shadow 0.16s ease, border-color 0.16s ease, transform 0.16s ease;
+}
+
+.booking-box-card:hover {
+    border-color: #cbd5e1;
+    box-shadow: 0 8px 20px rgba(15, 23, 42, 0.06);
+    transform: translateY(-1px);
+}
+
+.booking-box-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 10px;
+}
+
+.booking-box-id {
+    font-size: 14px;
+    font-weight: 700;
+    color: #0f172a;
+    display: block;
+}
+
+.booking-box-customer {
+    font-size: 12.5px;
+    color: #64748b;
+    margin-top: 2px;
+    display: block;
+}
+
+.booking-box-route {
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 9px;
+    padding: 10px 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: #1e293b;
+}
+
+.booking-box-route-arrow {
+    color: #2563eb;
+    font-weight: 700;
+    flex-shrink: 0;
+}
+
+.booking-box-meta {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px 12px;
+    font-size: 12.5px;
+}
+
+.booking-box-meta div {
+    background: #f8fafc;
+    border-radius: 7px;
+    padding: 7px 10px;
+}
+
+.booking-box-meta span {
+    display: block;
+    font-size: 11px;
+    color: #64748b;
+    font-weight: 600;
+}
+
+.booking-box-meta strong {
+    display: block;
+    font-size: 13px;
+    color: #0f172a;
+    margin-top: 2px;
+}
+
+.booking-box-footer {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    padding-top: 10px;
+    border-top: 1px solid #f1f5f9;
+}

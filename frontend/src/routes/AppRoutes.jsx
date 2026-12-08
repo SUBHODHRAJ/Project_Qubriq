@@ -1,4 +1,4 @@
-﻿import { Routes, Route, Navigate } from "react-router-dom";
+import { Routes, Route, Navigate } from "react-router-dom";
 
 import { useAuth } from "../context/AuthContext";
 import { getRoleHome } from "./roleHome";
@@ -25,8 +25,7 @@ import CargoManagementPage from "../pages/CargoManagementPage";
 import CompliancePage from "../pages/CompliancePage";
 import RoutePlanningPage from "../pages/RoutePlanningPage";
 import LiveTrackingPage from "../pages/LiveTrackingPage";
-import PredictiveIntelligencePage from "../pages/PredictiveIntelligencePage";
-import NetworkDisruptionsPage from "../pages/NetworkDisruptionsPage";
+import IntelliSimulationPage from "../pages/IntelliSimulationPage";
 import SupportConnectPage from "../pages/SupportConnectPage";
 import ModulePage from "../pages/ModulePage";
 import AdminSettingsPage from "../pages/AdminSettingsPage";
@@ -42,8 +41,7 @@ const modules = [
     { path: "compliance", title: "Compliance & E-Way Bill Management", description: "Manage shipment documents, E-Way Bill validity and compliance checks.", component: CompliancePage },
     { path: "routes", title: "Route & Transportation Planning", description: "Plan trips, compare routes and check delivery feasibility and E-Way Bill validity.", component: RoutePlanningPage },
     { path: "tracking", title: "Shipment Tracking", description: "Review shipment status and recorded operational tracking events.", component: LiveTrackingPage },
-    { path: "predictions", title: "Predictive Intelligence", description: "Rule-based delivery risk, delay, and schedule indicators.", component: PredictiveIntelligencePage },
-    { path: "network", title: "Network Disruption Intelligence", description: "Manage reported logistics incidents and review potentially affected shipments.", component: NetworkDisruptionsPage },
+    { path: "simulation", title: "Intelli Simulation", description: "Unified hub-graph network disruption and predictive transit simulation.", component: IntelliSimulationPage },
     { path: "whatsapp", title: "Qubriq Connect", description: "Manage customer support conversations and message drafts.", component: SupportConnectPage },
 ];
 
@@ -79,17 +77,19 @@ function AppRoutes() {
                     <Route path="overview" element={<CommandCenterPage />} />
                     <Route path="bookings" element={<BookingsPage />} />
                     <Route path="bookings/new" element={<BookingsPage />} />
-                    <Route path="shipments" element={<ShipmentsPage />} />
+                    <Route path="shipments" element={<Navigate to="/app/deliveries" replace />} />
                     <Route path="deliveries" element={<DeliveryOperationsPage />} />
                     <Route path="load-optimization" element={<LoadOptimizationPage />} />
                     <Route path="cargo" element={<CargoManagementPage />} />
-                    <Route path="analytics" element={<AnalyticsPage />} />
+                    <Route path="analytics" element={<Navigate to="/app/settings?tab=analytics" replace />} />
+                    <Route path="predictions" element={<Navigate to="/app/simulation" replace />} />
+                    <Route path="network" element={<Navigate to="/app/simulation" replace />} />
                     <Route path="shipments/:id" element={<ShipmentDetailsPage />} />
 
                     <Route element={<ProtectedRoute allowedRoles={["Admin"]} />}>
-                        <Route path="customers" element={<CustomersPage />} />
-                        <Route path="finance" element={<FinancePage />} />
-                        <Route path="users" element={<UsersPage />} />
+                        <Route path="customers" element={<Navigate to="/app/settings?tab=customers" replace />} />
+                        <Route path="finance" element={<Navigate to="/app/settings?tab=finance" replace />} />
+                        <Route path="users" element={<Navigate to="/app/settings?tab=users" replace />} />
                         <Route path="settings" element={<AdminSettingsPage />} />
                     </Route>
 

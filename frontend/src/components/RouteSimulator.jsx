@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Pause, Play, RotateCcw, Navigation } from "lucide-react";
+import { LOGISTICS_HUBS } from "../constants/hubs";
 import "../styles/route-simulator.css";
 
 const HUB_COORDS = {
@@ -163,20 +164,22 @@ export default function RouteSimulator({
             {allowCustomPlaces && (
                 <div className="route-sim-places">
                     <label>
-                        Start Place
-                        <input
-                            value={customStart}
-                            onChange={e => setCustomStart(e.target.value)}
-                            placeholder="e.g. Chennai Port Hub"
-                        />
+                        Start Hub
+                        <select value={customStart} onChange={e => setCustomStart(e.target.value)}>
+                            <option value="">Select start hub</option>
+                            {LOGISTICS_HUBS.map(h => (
+                                <option key={h.code} value={h.name}>{h.name} ({h.code})</option>
+                            ))}
+                        </select>
                     </label>
                     <label>
-                        Destination Place
-                        <input
-                            value={customEnd}
-                            onChange={e => setCustomEnd(e.target.value)}
-                            placeholder="e.g. Bengaluru Whitefield ICD"
-                        />
+                        Destination Hub
+                        <select value={customEnd} onChange={e => setCustomEnd(e.target.value)}>
+                            <option value="">Select destination hub</option>
+                            {LOGISTICS_HUBS.filter(h => h.name !== customStart).map(h => (
+                                <option key={h.code} value={h.name}>{h.name} ({h.code})</option>
+                            ))}
+                        </select>
                     </label>
                 </div>
             )}

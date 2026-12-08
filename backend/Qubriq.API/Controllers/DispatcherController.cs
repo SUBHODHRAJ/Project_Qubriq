@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Qubriq.API.Data;
+using Qubriq.API.Services;
 
 namespace Qubriq.API.Controllers;
 
@@ -224,6 +225,9 @@ public class DispatcherController : ControllerBase
 
         await _db.SaveChangesAsync();
 
+        if (target == "Confirmed")
+            await EWayBillAutoService.EnsureForShipmentAsync(_db, booking);
+
         return Ok(new
         {
             booking.Id,
@@ -321,21 +325,12 @@ public class DispatcherController : ControllerBase
         var previousStatus = shipment.Status;
         shipment.Status = target;
 
+        await _db.SaveChangesAsync();
+
         if (target == "Delivered")
         {
-            var activeAssignment = await _db.ShipmentAssignments
-                .FirstOrDefaultAsync(a =>
-                    a.ShipmentId == shipment.Id &&
-                    a.Status == "Active");
-
-            if (activeAssignment != null)
-            {
-                activeAssignment.Status = "Completed";
-                activeAssignment.ReleasedAtUtc = DateTime.UtcNow;
-            }
+            await ShipmentCompletionService.CompleteShipmentTransitAsync(_db, shipment.Id, recipientConfirmed: false);
         }
-
-        await _db.SaveChangesAsync();
 
         return Ok(new
         {

@@ -18,7 +18,7 @@ const EMPTY_FORM = {
     notes: ""
 };
 
-const STATUS_OPTIONS = ["All", "Active", "Expiring Soon", "Expired", "Cancelled", "Draft"];
+const STATUS_OPTIONS = ["All", "Active", "Expiring Soon", "Completed", "Expired", "Cancelled", "Draft"];
 
 const statusClass = value =>
     String(value || "").toLowerCase().replace(/[^a-z0-9]+/g, "-");
@@ -269,14 +269,11 @@ function CompliancePage() {
                 <div>
                     <span className="compliance-eyebrow">OPERATIONS / REGULATORY DOCUMENTS</span>
                     <h1>Compliance & E-Way Bills</h1>
-                    <p>Manage shipment E-Way Bill records, document validity, transporter details and expiry alerts.</p>
+                    <p>E-Way Bills are automatically generated upon booking confirmation and synced when a fleet assignment is approved.</p>
                 </div>
                 <div className="compliance-header-actions">
                     <button type="button" className="button-secondary" onClick={load} disabled={loading}>
                         ↻ Refresh
-                    </button>
-                    <button type="button" className="button-primary" onClick={startCreate}>
-                        + Create E-Way Bill
                     </button>
                 </div>
             </header>
@@ -301,9 +298,11 @@ function CompliancePage() {
                 <button type="button" className={tab === "records" ? "active" : ""} onClick={() => setTab("records")}>
                     E-Way Bill Records <span>{bills.length}</span>
                 </button>
-                <button type="button" className={tab === "form" ? "active" : ""} onClick={startCreate}>
-                    Create E-Way Bill
-                </button>
+                {editingId && (
+                    <button type="button" className={tab === "form" ? "active" : ""} onClick={() => setTab("form")}>
+                        Edit E-Way Bill
+                    </button>
+                )}
             </nav>
 
             {tab === "form" && (

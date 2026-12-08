@@ -34,8 +34,7 @@ const navigationGroups = [
         items: [
             { label: "Overview", path: "/app/overview", icon: LayoutDashboard },
             { label: "Bookings", path: "/app/bookings", icon: ClipboardList },
-            { label: "Shipments", path: "/app/shipments", icon: Package },
-            { label: "Deliveries", path: "/app/deliveries", icon: Truck }
+            { label: "Shipments & Deliveries", path: "/app/deliveries", icon: Truck }
         ]
     },
     {
@@ -52,19 +51,14 @@ const navigationGroups = [
     {
         group: "Intelligence & Connect",
         items: [
-            { label: "Predictive Intelligence", path: "/app/predictions", icon: Activity },
-            { label: "Network Intelligence", path: "/app/network", icon: AlertTriangle },
-            { label: "Qubriq Connect", path: "/app/whatsapp", icon: MessageSquare },
-            { label: "Analytics", path: "/app/analytics", icon: BarChart3 }
+            { label: "Intelli Simulation", path: "/app/simulation", icon: Activity },
+            { label: "Qubriq Connect", path: "/app/whatsapp", icon: MessageSquare }
         ]
     },
     {
         group: "Administration",
         adminOnly: true,
         items: [
-            { label: "Customers", path: "/app/customers", icon: Users, adminOnly: true },
-            { label: "Finance", path: "/app/finance", icon: IndianRupee, adminOnly: true },
-            { label: "Users & Audit", path: "/app/users", icon: ShieldCheck, adminOnly: true },
             { label: "Settings", path: "/app/settings", icon: Settings, adminOnly: true }
         ]
     }

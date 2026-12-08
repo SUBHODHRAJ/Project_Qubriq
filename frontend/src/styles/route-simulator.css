@@ -64,10 +64,12 @@
     color: #475569;
 }
 
-.route-sim-places input {
+.route-sim-places input,
+.route-sim-places select {
     padding: 9px 12px;
     border: 1px solid #cbd5e1;
     border-radius: 6px;
+    background: #ffffff;
     font-size: 13px;
 }
 

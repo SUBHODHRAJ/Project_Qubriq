@@ -4,6 +4,7 @@ import { bookingService } from "../services/bookingService";
 import { dispatcherService } from "../services/dispatcherService";
 import { useAuth } from "../context/AuthContext";
 import { ConfirmDialog, useToast } from "../components/ui";
+import { LOGISTICS_HUBS } from "../constants/hubs";
 import "../styles/bookings.css";
 import "../styles/dashboard.css";
 
@@ -441,12 +442,22 @@ function BookingsPage() {
                                                 <h3>1. Shipment locations</h3>
                                                 <div className="booking-form-grid">
                                                     <label className="booking-field">
-                                                        Pickup location <span>*</span>
-                                                        <input name="origin" value={form.origin} onChange={handleInputChange} maxLength={250} placeholder="Enter pickup location" required />
+                                                        Pickup hub <span>*</span>
+                                                        <select name="origin" value={form.origin} onChange={handleInputChange} required>
+                                                            <option value="">Select pickup hub</option>
+                                                            {LOGISTICS_HUBS.map(hub => (
+                                                                <option key={hub.code} value={hub.name}>{hub.name} ({hub.code})</option>
+                                                            ))}
+                                                        </select>
                                                     </label>
                                                     <label className="booking-field">
-                                                        Delivery location <span>*</span>
-                                                        <input name="destination" value={form.destination} onChange={handleInputChange} maxLength={250} placeholder="Enter delivery location" required />
+                                                        Delivery hub <span>*</span>
+                                                        <select name="destination" value={form.destination} onChange={handleInputChange} required>
+                                                            <option value="">Select delivery hub</option>
+                                                            {LOGISTICS_HUBS.filter(h => h.name !== form.origin).map(hub => (
+                                                                <option key={hub.code} value={hub.name}>{hub.name} ({hub.code})</option>
+                                                            ))}
+                                                        </select>
                                                     </label>
                                                 </div>
                                             </div>
@@ -626,68 +637,61 @@ function BookingsPage() {
                 )}
 
                 {!loading && !error && bookings.length > 0 && (
-                    <div className="activity-table-wrap">
-                        <table className="activity-table booking-table">
-                            <thead>
-                                <tr>
-                                    <th>Booking ID</th>
-                                    <th>Customer</th>
-                                    <th>Route</th>
-                                    <th>Cargo</th>
-                                    <th>Weight</th>
-                                    <th>Pickup date</th>
-                                    <th>Priority</th>
-                                    <th>Status</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {bookings.map((booking) => (
-                                    <tr key={booking.id}>
-                                        <td className="booking-reference">
-                                            {booking.bookingId || "—"}
-                                        </td>
-                                        <td>{booking.customer || "—"}</td>
-                                        <td>
-                                            <div className="booking-route">
-                                                <span>{booking.pickupLocation || "—"}</span>
-                                                <span aria-hidden="true">↓</span>
-                                                <span>{booking.deliveryLocation || "—"}</span>
-                                            </div>
-                                        </td>
-                                        <td>
-                                            {booking.cargoName ||
-                                                booking.cargoType ||
-                                                "—"}
-                                        </td>
-                                        <td>
-                                            {booking.weight != null
-                                                ? `${booking.weight} kg`
-                                                : "—"}
-                                        </td>
-                                        <td>{formatDate(booking.pickupDate)}</td>
-                                        <td>{booking.priority || "—"}</td>
-                                        <td>
-                                            <span className={statusClass(booking.status)}>
-                                                {booking.status || "Unknown"}
-                                            </span>
-                                            {canSelectCustomer && (
-                                                <div className="dispatcher-booking-actions">
-                                                    {booking.status === "Draft" && (
-                                                        <>
-                                                            <button type="button" className="dispatcher-inline-button" onClick={() => updateBookingStatus(booking, "Confirmed")}>Confirm</button>
-                                                            <button type="button" className="dispatcher-inline-button danger" onClick={() => updateBookingStatus(booking, "Rejected")}>Reject</button>
-                                                        </>
-                                                    )}
-                                                    {(booking.status === "Draft" || booking.status === "Confirmed") && (
-                                                        <button type="button" className="dispatcher-inline-button danger" onClick={() => updateBookingStatus(booking, "Cancelled")}>Cancel</button>
-                                                    )}
-                                                </div>
+                    <div className="booking-cards-grid">
+                        {bookings.map((booking) => (
+                            <article className="booking-box-card" key={booking.id}>
+                                <div className="booking-box-top">
+                                    <div>
+                                        <span className="booking-box-id">{booking.bookingId || "—"}</span>
+                                        <span className="booking-box-customer">{booking.customer || "Customer"}</span>
+                                    </div>
+                                    <span className={statusClass(booking.status)}>
+                                        {booking.status || "Unknown"}
+                                    </span>
+                                </div>
+
+                                <div className="booking-box-route">
+                                    <span>{booking.pickupLocation || "—"}</span>
+                                    <span className="booking-box-route-arrow" aria-hidden="true">→</span>
+                                    <span style={{ textAlign: "right" }}>{booking.deliveryLocation || "—"}</span>
+                                </div>
+
+                                <div className="booking-box-meta">
+                                    <div>
+                                        <span>Cargo</span>
+                                        <strong>{booking.cargoName || booking.cargoType || "—"}</strong>
+                                    </div>
+                                    <div>
+                                        <span>Weight</span>
+                                        <strong>{booking.weight != null ? `${booking.weight} kg` : "—"}</strong>
+                                    </div>
+                                    <div>
+                                        <span>Pickup Date</span>
+                                        <strong>{formatDate(booking.pickupDate)}</strong>
+                                    </div>
+                                    <div>
+                                        <span>Priority</span>
+                                        <strong>{booking.priority || "Standard"}</strong>
+                                    </div>
+                                </div>
+
+                                {canSelectCustomer && (booking.status === "Draft" || booking.status === "Confirmed") && (
+                                    <div className="booking-box-footer">
+                                        <div className="dispatcher-booking-actions">
+                                            {booking.status === "Draft" && (
+                                                <>
+                                                    <button type="button" className="dispatcher-inline-button" onClick={() => updateBookingStatus(booking, "Confirmed")}>Confirm</button>
+                                                    <button type="button" className="dispatcher-inline-button danger" onClick={() => updateBookingStatus(booking, "Rejected")}>Reject</button>
+                                                </>
                                             )}
-                                        </td>
-                                    </tr>
-                                ))}
-                            </tbody>
-                        </table>
+                                            {(booking.status === "Draft" || booking.status === "Confirmed") && (
+                                                <button type="button" className="dispatcher-inline-button danger" onClick={() => updateBookingStatus(booking, "Cancelled")}>Cancel</button>
+                                            )}
+                                        </div>
+                                    </div>
+                                )}
+                            </article>
+                        ))}
                     </div>
                 )}
 
@@ -759,27 +763,33 @@ function BookingsPage() {
                                         )}
 
                                         <label className="booking-field">
-                                            Pickup location <span>*</span>
-                                            <input
+                                            Pickup hub <span>*</span>
+                                            <select
                                                 name="origin"
                                                 value={form.origin}
                                                 onChange={handleInputChange}
-                                                maxLength={250}
-                                                placeholder="Enter pickup location"
                                                 required
-                                            />
+                                            >
+                                                <option value="">Select pickup hub</option>
+                                                {LOGISTICS_HUBS.map(hub => (
+                                                    <option key={hub.code} value={hub.name}>{hub.name} ({hub.code})</option>
+                                                ))}
+                                            </select>
                                         </label>
 
                                         <label className="booking-field">
-                                            Delivery location <span>*</span>
-                                            <input
+                                            Delivery hub <span>*</span>
+                                            <select
                                                 name="destination"
                                                 value={form.destination}
                                                 onChange={handleInputChange}
-                                                maxLength={250}
-                                                placeholder="Enter delivery location"
                                                 required
-                                            />
+                                            >
+                                                <option value="">Select delivery hub</option>
+                                                {LOGISTICS_HUBS.filter(h => h.name !== form.origin).map(hub => (
+                                                    <option key={hub.code} value={hub.name}>{hub.name} ({hub.code})</option>
+                                                ))}
+                                            </select>
                                         </label>
                                     </div>
                                 </div>

@@ -190,7 +190,7 @@ function CommandCenterPage() {
                         <article className="qb-card">
                             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
                                 <h2 className="qb-card-title" style={{ margin: 0 }}>Risk & Compliance Summary</h2>
-                                <Link to="/app/predictions" style={{ fontSize: 12, color: "#2563eb", textDecoration: "none" }}>
+                                <Link to="/app/simulation" style={{ fontSize: 12, color: "#2563eb", textDecoration: "none" }}>
                                     Inspect risks →
                                 </Link>
                             </div>

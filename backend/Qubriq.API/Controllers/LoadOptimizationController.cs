@@ -100,39 +100,80 @@ public sealed class LoadOptimizationController : ControllerBase
                 x.ReleasedAtUtc == null)
             .Include(x => x.Shipment)
                 .ThenInclude(x => x.Packages)
+            .Include(x => x.Shipment)
+                .ThenInclude(x => x.Customer)
             .Include(x => x.Vehicle)
             .OrderByDescending(x => x.AssignedAtUtc)
             .ToListAsync();
 
-        var result = assignments.Select(x => new
+        var assignmentsByVehicle = assignments
+            .GroupBy(x => x.VehicleId)
+            .ToDictionary(g => g.Key, g => g.OrderBy(a => a.AssignedAtUtc).ToList());
+
+        var result = assignments.Select(x =>
         {
-            shipmentId = x.ShipmentId,
-            trackingNumber = x.Shipment.TrackingNumber,
-            origin = x.Shipment.Origin,
-            destination = x.Shipment.Destination,
-            shipmentStatus = x.Shipment.Status,
-
-            vehicleId = x.VehicleId,
-            registrationNumber = x.Vehicle.RegistrationNumber,
-            vehicleType = x.Vehicle.VehicleType,
-            capacityKg = x.Vehicle.CapacityKg,
-            lengthCm = x.Vehicle.CargoLengthCm,
-            widthCm = x.Vehicle.CargoWidthCm,
-            heightCm = x.Vehicle.CargoHeightCm,
-
-            packages = x.Shipment.Packages.Select(p => new
+            var vehicleAssignments = assignmentsByVehicle[x.VehicleId];
+            return new
             {
-                id = p.Id,
-                description = p.Description,
-                packageCode = p.PackageCode,
-                category = p.Category,
-                quantity = p.Quantity,
-                lengthCm = p.LengthCm,
-                widthCm = p.WidthCm,
-                heightCm = p.HeightCm,
-                weightKg = p.WeightKg,
-                isFragile = p.IsFragile
-            }).ToList()
+                shipmentId = x.ShipmentId,
+                trackingNumber = x.Shipment.TrackingNumber,
+                customerName = x.Shipment.Customer?.CompanyName,
+                origin = x.Shipment.Origin,
+                destination = x.Shipment.Destination,
+                shipmentStatus = x.Shipment.Status,
+
+                vehicleId = x.VehicleId,
+                registrationNumber = x.Vehicle.RegistrationNumber,
+                vehicleType = x.Vehicle.VehicleType,
+                capacityKg = x.Vehicle.CapacityKg,
+                lengthCm = x.Vehicle.CargoLengthCm,
+                widthCm = x.Vehicle.CargoWidthCm,
+                heightCm = x.Vehicle.CargoHeightCm,
+
+                packages = x.Shipment.Packages.Select(p => new
+                {
+                    id = p.Id,
+                    description = p.Description,
+                    packageCode = p.PackageCode,
+                    category = p.Category,
+                    quantity = p.Quantity,
+                    lengthCm = p.LengthCm,
+                    widthCm = p.WidthCm,
+                    heightCm = p.HeightCm,
+                    weightKg = p.WeightKg,
+                    isFragile = p.IsFragile
+                }).ToList(),
+
+                consolidatedShipments = vehicleAssignments.Select(va => new
+                {
+                    shipmentId = va.ShipmentId,
+                    trackingNumber = va.Shipment.TrackingNumber,
+                    customerName = va.Shipment.Customer?.CompanyName,
+                    origin = va.Shipment.Origin,
+                    destination = va.Shipment.Destination,
+                    shipmentStatus = va.Shipment.Status,
+                    packageCount = va.Shipment.Packages.Sum(p => p.Quantity)
+                }).ToList(),
+
+                consolidatedPackages = vehicleAssignments
+                    .SelectMany(va => va.Shipment.Packages.Select(p => new
+                    {
+                        id = p.Id,
+                        shipmentId = va.ShipmentId,
+                        trackingNumber = va.Shipment.TrackingNumber,
+                        customerName = va.Shipment.Customer?.CompanyName,
+                        description = p.Description,
+                        packageCode = p.PackageCode,
+                        category = p.Category,
+                        quantity = p.Quantity,
+                        lengthCm = p.LengthCm,
+                        widthCm = p.WidthCm,
+                        heightCm = p.HeightCm,
+                        weightKg = p.WeightKg,
+                        isFragile = p.IsFragile
+                    }))
+                    .ToList()
+            };
         }).ToList();
 
         return Ok(result);
@@ -152,16 +193,19 @@ public sealed class LoadOptimizationController : ControllerBase
         if (!userId.HasValue)
             return Forbid();
 
-        var assignment = await _db.ShipmentAssignments
+        var vehicleAssignments = await _db.ShipmentAssignments
             .AsNoTracking()
             .Include(x => x.Shipment)
                 .ThenInclude(x => x.Packages)
             .Include(x => x.Vehicle)
-            .FirstOrDefaultAsync(x =>
-                x.ShipmentId == shipmentId &&
+            .Where(x =>
                 x.VehicleId == vehicleId &&
                 x.Status == "Active" &&
-                x.ReleasedAtUtc == null);
+                x.ReleasedAtUtc == null)
+            .OrderBy(x => x.AssignedAtUtc)
+            .ToListAsync();
+
+        var assignment = vehicleAssignments.FirstOrDefault(x => x.ShipmentId == shipmentId);
 
         if (assignment == null)
         {
@@ -188,8 +232,14 @@ public sealed class LoadOptimizationController : ControllerBase
             });
         }
 
-        var packageGroups = shipment.Packages
-            .OrderBy(x => x.Id)
+        var isConsolidated = vehicleAssignments.Count > 1;
+        var trackingByShipmentId = vehicleAssignments
+            .ToDictionary(a => a.ShipmentId, a => a.Shipment.TrackingNumber);
+
+        var packageGroups = vehicleAssignments
+            .SelectMany(a => a.Shipment.Packages)
+            .OrderBy(x => x.ShipmentId)
+            .ThenBy(x => x.Id)
             .ToList();
 
         if (packageGroups.Count == 0)
@@ -223,7 +273,9 @@ public sealed class LoadOptimizationController : ControllerBase
             Packages = packageGroups.Select(x => new PackageInputDto
             {
                 PackageId = x.Id.ToString(),
-                Description = x.Description,
+                Description = isConsolidated
+                    ? $"[{trackingByShipmentId[x.ShipmentId]}] {x.Description}"
+                    : x.Description,
                 LengthCm = x.LengthCm,
                 WidthCm = x.WidthCm,
                 HeightCm = x.HeightCm,
