@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Qubriq.API.Data;
@@ -166,15 +167,33 @@ builder.Services.AddAuthorization(options =>
 });
 
 // ==========================================
-// CORS CONFIGURATION
+// CORS & FORWARDED HEADERS CONFIGURATION
 // ==========================================
+
+var allowedOrigins = builder.Configuration
+    .GetSection("Cors:AllowedOrigins")
+    .Get<string[]>()?
+    .Where(origin => !string.IsNullOrWhiteSpace(origin))
+    .ToArray();
+
+if (allowedOrigins is null || allowedOrigins.Length == 0)
+{
+    allowedOrigins = new[] { "http://127.0.0.1:5173", "http://localhost:5173" };
+}
+
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    options.KnownIPNetworks.Clear();
+    options.KnownProxies.Clear();
+});
 
 builder.Services.AddCors(options =>
 {
     options.AddPolicy("QubriqFrontend", policy =>
     {
         policy
-            .WithOrigins("http://127.0.0.1:5173", "http://localhost:5173")
+            .WithOrigins(allowedOrigins)
             .AllowAnyHeader()
             .AllowAnyMethod();
     });
@@ -215,6 +234,8 @@ if (app.Environment.IsDevelopment() || app.Environment.IsEnvironment("Demo"))
 {
     app.MapOpenApi();
 }
+
+app.UseForwardedHeaders();
 
 app.UseCors("QubriqFrontend");
 

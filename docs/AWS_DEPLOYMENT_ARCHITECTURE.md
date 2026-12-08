@@ -1,115 +1,122 @@
-# Qubriq — AWS Deployment Architecture (Phase 2)
+# Qubriq — Revised AWS Deployment Architecture & Plan (Phase 2 / Pre-Phase 4)
 
 **Date:** 2026-12-08  
 **Region:** Asia Pacific (Mumbai) — `ap-south-1`  
-**Objective:** Cost-minimized, Free-Tier-eligible demonstration deployment with a clean path to production.
+**Status:** **ON HOLD** — Planning & Audit Mode Only (No AWS resources created; awaiting restricted `qubriq-deploy` profile).
 
 ---
 
-## 1. Architecture Overview
+## 1. Identity, Credentials & Access Control Policy
+
+1. **Restricted Profile Only:** All future AWS CLI commands will use `--profile qubriq-deploy` (never `qubriq-bootstrap` or root credentials).
+2. **Temporary Credentials Only:** `qubriq-deploy` must authenticate via **IAM Identity Center (SSO)** or **short-lived STS assumed role / `aws login` temporary session credentials**. No permanent IAM access keys will be requested, generated, or stored.
+3. **Least-Privilege Permissions:**
+   - Deployment identity (`qubriq-deploy`) scoped to `ap-south-1` (plus global CloudFront/IAM/S3 as needed for Qubriq resources only).
+   - EC2 instance profile (`qubriq-ec2-role`) scoped strictly to:
+     - `ssm:GetParameter` / `ssm:GetParametersByPath` on `/qubriq/prod/*`
+     - `AmazonSSMManagedInstanceCore` (Session Manager access; **no public SSH**)
+     - Optional: `logs:CreateLogGroup`, `logs:CreateLogStream`, `logs:PutLogEvents` on `/aws/qubriq/*`
+4. **No Public SSH / No Public MySQL:**
+   - EC2 Security Group (`qubriq-ec2-sg`) has **zero** inbound TCP `22` (SSH) rules.
+   - EC2 Security Group (`qubriq-ec2-sg`) allows inbound TCP `80` **only** from the AWS-managed CloudFront origin-facing prefix list (`com.amazonaws.global.cloudfront.origin-facing` in `ap-south-1`), **never** `0.0.0.0/0`.
+   - RDS Security Group (`qubriq-rds-sg`) allows inbound TCP `3306` **only** from `qubriq-ec2-sg`, with `PubliclyAccessible = false`.
+
+---
+
+## 2. Architecture Overview
 
 ```mermaid
 flowchart LR
-    User["Browser / Mobile Client (HTTPS)"] --> CF["Amazon CloudFront (TLS, Edge Caching)"]
-    CF -->|"/* (Static SPA)"| S3["Amazon S3 (Private Bucket via OAC)"]
-    CF -->|"/api/* (Dynamic API)"| EC2["Amazon EC2 (t3.micro / t4g.micro, AL2023)\nNginx -> Kestrel (.NET 10, :5066)"]
-    EC2 -->|"TCP 3306 (Private SG)"| RDS["Amazon RDS for MySQL 8.0\n(db.t3.micro / db.t4g.micro, Private)"]
-    EC2 -.->|"IAM Role (Read Secrets)"| SSM["AWS SSM Parameter Store\n(SecureString: DB + JWT)"]
-    EC2 -.->|"Logs & Metrics"| CW["Amazon CloudWatch"]
-    RDS -.->|"DB Metrics"| CW
+    User["Browser / Mobile Client (HTTPS)"] --> CF["Amazon CloudFront (TLS, Always Free tier)"]
+    CF -->|"/* (Static SPA via OAC)"| S3["Amazon S3 (Private Bucket)"]
+    CF -->|"/api/* (Origin-Facing Prefix List Only)"| EC2["Amazon EC2 (t4g.micro / t3.micro)\nNginx (:80) -> Kestrel (.NET 10, :5066)"]
+    EC2 -->|"TCP 3306 (Private SG Only)"| RDS["Amazon RDS for MySQL 8.x\n(db.t4g.micro / db.t3.micro, Private)"]
+    EC2 -.->|"IAM Role (SSM Session Mgr + Secrets)"| SSM["AWS SSM Parameter Store\n(Standard SecureString - Free)"]
 ```
 
-### Key Architectural Decisions
-- **Single Public HTTPS Entry Point:** Amazon CloudFront serves the React/Vite SPA (`/*`) from a private Amazon S3 bucket and proxies `/api/*` requests to the ASP.NET Core `.NET 10` backend on Amazon EC2.
-- **Same-Origin API Routing:** Routing `/api/*` through CloudFront keeps Qubriq's existing relative `/api/...` frontend calls working seamlessly over HTTPS and eliminates cross-origin preflight overhead. (CORS will still be configured cleanly via `IConfiguration` for flexibility.)
-- **Private Database:** Amazon RDS for MySQL 8.0 is deployed with `PubliclyAccessible = false` and a Security Group allowing TCP `3306` **only** from the EC2 instance's Security Group.
-- **Zero-Cost Secrets & Config:** AWS Systems Manager (SSM) Parameter Store (`SecureString` with AWS-managed KMS key) stores the DB connection string and JWT signing key, accessed via an instance IAM role (no hardcoded credentials).
+---
+
+## 3. Mandatory vs. Optional Infrastructure
+
+### 3.1 Mandatory Infrastructure (Minimum Viable Secure Deployment)
+1. **Amazon VPC Security Groups (`qubriq-ec2-sg`, `qubriq-rds-sg`):**
+   - `qubriq-ec2-sg`: Inbound TCP `80` from `com.amazonaws.global.cloudfront.origin-facing` managed prefix list ID; no SSH `22`.
+   - `qubriq-rds-sg`: Inbound TCP `3306` from `qubriq-ec2-sg` only.
+2. **IAM Role & Instance Profile (`qubriq-ec2-role`):**
+   - `AmazonSSMManagedInstanceCore` + read-only `/qubriq/prod/*` SSM parameters.
+3. **AWS SSM Parameter Store (Standard `SecureString`):**
+   - Stores `ConnectionStrings__QubriqDatabase`, `Jwt__SigningKey`, `Jwt__Issuer`, `Jwt__Audience`, `Cors__AllowedOrigins`.
+4. **Amazon RDS for MySQL (Single-AZ, Private):**
+   - `PubliclyAccessible = false`, `20 GB` gp2/gp3 storage.
+   - Exact supported MySQL `8.0.x` / `8.4.x` engine version and `db.t4g.micro` / `db.t3.micro` availability in `ap-south-1` will be verified live via `qubriq-deploy` before creation.
+5. **Amazon EC2 (Amazon Linux 2023):**
+   - `t4g.micro` (ARM64, lowest cost) or `t3.micro` (x86_64), `20 GB` gp3 EBS.
+   - Runs `.NET 10` ASP.NET Core Runtime (`Qubriq.API`) + Nginx reverse proxy.
+6. **Amazon S3 (Private Bucket + OAC) + Amazon CloudFront:**
+   - Serves static Vite `dist/` (`/*`) over HTTPS with SPA routing fallback (`403`/`404` -> `/index.html` scoped appropriately) and proxies `/api/*` to EC2.
+
+### 3.2 Optional Infrastructure (Deferred Unless Explicitly Approved)
+- **Amazon CloudWatch Custom Logs & Alarms:** Basic EC2/RDS metrics are built-in; custom log shipping and alarms (within 5 GB / 10 alarms Always Free) can be added optionally.
+- **AWS Secrets Manager:** Automated RDS password rotation (paid: ~\$0.40/secret/mo — deferred in favor of free SSM Standard `SecureString`).
+- **Custom Domain (Route 53 Hosted Zone + ACM Certificate):** Deferred in favor of default `*.cloudfront.net` HTTPS domain.
+- **Application Load Balancer (ALB) / Multi-AZ RDS / AWS WAF:** Production scaling/HA additions; not needed for demo.
 
 ---
 
-## 2. Service Evaluation & Comparison (`ap-south-1`)
+## 4. AWS Free Plan Eligibility & Revised Cost Estimate (`ap-south-1`)
 
-### 2.1 Frontend Hosting
+> [!IMPORTANT]
+> **Do not assume legacy 12-month EC2/RDS Free Tier allowances.** Under AWS's current **Free Plan** (available on newer accounts for up to 6 months with promotional credits), non-Always-Free compute/database services (EC2, RDS, EBS) draw down **promotional credits** rather than having a separate 12-month 750 hr/mo free allowance. Always-Free allowances (e.g., CloudFront 1 TB/mo + 10M requests/mo, SSM Standard parameters) continue at \$0 within limits. Actual credit balance and plan terms must be checked on your account once `qubriq-deploy` is active.
 
-| Option | Technical Suitability | Free Plan Eligibility | Operational Complexity | Est. Monthly Cost (Demo) |
-|---|---|---|---|---|
-| **Amazon S3 + Amazon CloudFront (Selected)** | Ideal for Vite static bundle (`dist/`), Three.js assets, and SPA routing; CloudFront also terminates HTTPS and routes `/api/*` to backend | **Yes** (S3: 5 GB; CloudFront: 1 TB data transfer out + 10M requests/mo) | Low (OAC + 2 cache behaviors + SPA error rule) | **~\$0.00/mo** |
-| **AWS Amplify Hosting** | Good for Git-based SPA deploys, but separate domain from EC2 API requires cross-origin CORS and loses unified `/api/*` routing | Limited Free Tier (build minutes & 15 GB served) | Very Low | \$0–\$5/mo |
-| **Serve Static Files from EC2/Nginx** | Works, but consumes EC2 CPU/RAM/bandwidth for static assets and Three.js bundles | Shares EC2 Free Tier | Low | \$0/mo (higher EC2 load) |
+*Exchange rate used for INR estimates: `1 USD ≈ ₹85.00` (indicative).*
 
-**Decision:** **Amazon S3 (private, OAC) + Amazon CloudFront** — provides HTTPS out of the box, edge caching, Free Tier coverage, and unified `/api/*` routing.
+| Resource | Classification | Free Plan / Always Free Status | Est. Monthly Cost During Promotional Credits | Est. Monthly Cost After Credits Expire (USD) | Est. Monthly Cost After Credits Expire (INR) |
+|---|---|---|---|---|---|
+| **Amazon CloudFront** | Mandatory | **Always Free** (1 TB transfer out + 10M req/mo) | \$0.00 | \$0.00 (within Always Free) | ₹0 |
+| **Amazon S3** (private, < 50 MB) | Mandatory | Promotional credits / minimal usage | \$0.00 | ~\$0.01 – \$0.05 | ~₹1 – ₹4 |
+| **AWS SSM Parameter Store** (Standard) | Mandatory | **Always Free** (Standard tier) | \$0.00 | \$0.00 | ₹0 |
+| **IAM Role & Security Groups** | Mandatory | **Free** | \$0.00 | \$0.00 | ₹0 |
+| **Amazon EC2** (`t4g.micro` or `t3.micro`, 730 hrs + 20 GB gp3) | Mandatory | **Uses Promotional Credits** (not Always Free) | \$0.00 (covered by credits) | ~\$7.95 (`t4g.micro`) to ~\$9.41 (`t3.micro`) | ~₹676 – ₹800 |
+| **Amazon RDS MySQL** (`db.t4g.micro` or `db.t3.micro`, Single-AZ, 20 GB) | Mandatory | **Uses Promotional Credits** (not Always Free) | \$0.00 (covered by credits) | ~\$14.00 (`db.t4g.micro`) to ~\$15.75 (`db.t3.micro`) | ~₹1,190 – ₹1,339 |
+| **Total (Mandatory Stack)** | — | — | **\$0.00 / mo** *(while credits last)* | **~\$22.00 – \$25.20 / mo** | **~₹1,870 – ₹2,142 / mo** |
+| *Optional: CloudWatch Logs/Alarms* | Optional | Always Free up to 5 GB logs / 10 alarms | \$0.00 | \$0.00 (within limits) | ₹0 |
+| *Optional: Route 53 Hosted Zone* | Optional | Paid | ~\$0.50 | ~\$0.50 + queries | ~₹43+ |
 
-### 2.2 Backend Compute (.NET 10 ASP.NET Core Web API)
-
-| Option | Technical Suitability | Free Plan Eligibility | Operational Complexity | Est. Monthly Cost (Demo) |
-|---|---|---|---|---|
-| **Amazon EC2 (`t3.micro` or `t4g.micro`, Amazon Linux 2023) (Selected)** | Full control over `.NET 10` runtime, `systemd`, Nginx reverse proxy, and `UseForwardedHeaders`; supports long-lived processes | **Yes** (750 hrs/mo for 12 months on eligible micro instance) | Low–Moderate (install .NET 10 + Nginx once) | **~\$0.00/mo** (~\$8–10/mo post-Free Tier) |
-| **AWS App Runner / ECS Fargate** | Native managed runtime does not include `.NET 10` without custom Docker images + ECR; Fargate has no always-free tier | **No** (billed per vCPU/GB-sec + ECR) | Moderate (Docker + ECR + ALB/VPC) | ~\$15–\$30/mo |
-| **AWS Elastic Beanstalk** | Uses EC2 underneath, but adds extra CloudFormation/ELB resources (ALB costs ~\$16+/mo if enabled) | EC2 only (ALB not free) | Moderate | \$0 (single-instance) to \$18+/mo |
-| **AWS Lambda (Custom Runtime / Container)** | Cold starts hurt interactive API latency; requires API Gateway HTTP API + VPC NAT if accessing private RDS (NAT Gateway costs ~\$32+/mo) | Lambda free tier exists, **VPC NAT does not** | High | ~\$32+/mo with private RDS |
-
-**Decision:** **Amazon EC2 (`t3.micro` or `t4g.micro`)** — lowest cost (Free Tier eligible), native `.NET 10` support without container/NAT Gateway overhead, and straightforward production upgrade path (ALB + Auto Scaling later).
-
-### 2.3 Database (MySQL 8)
-
-| Option | Technical Suitability | Free Plan Eligibility | Operational Complexity | Est. Monthly Cost (Demo) |
-|---|---|---|---|---|
-| **Amazon RDS for MySQL 8.0 (`db.t3.micro` / `db.t4g.micro`, Single-AZ, 20 GB) (Selected)** | Managed MySQL 8.0, automated backups, parameter groups, automated patching, EF Core compatible | **Yes** (750 hrs/mo + 20 GB gp2/gp3 + 20 GB backup for 12 months) | Low | **~\$0.00/mo** (~\$13–15/mo post-Free Tier) |
-| **Amazon Aurora MySQL** | Enterprise scale, but minimum serverless/provisioned cost is significantly higher | **No** | Moderate | ~\$45–\$80+/mo |
-| **Self-Hosted MySQL on EC2** | Zero extra AWS service cost, but shares 1 GB RAM with .NET 10 + Nginx (high OOM risk) and lacks managed automated backups | Shares EC2 | High (manual backups, patching, tuning) | \$0/mo (high reliability risk) |
-
-**Decision:** **Amazon RDS for MySQL 8.0 (`db.t3.micro` / `db.t4g.micro`, Single-AZ)** — Free Tier eligible, isolates DB memory/CPU from the `.NET 10` app, and provides managed backups and private VPC networking.
-
-### 2.4 Secrets Management & Security
-
-| Option | Technical Suitability | Free Plan Eligibility | Est. Monthly Cost (Demo) |
-|---|---|---|---|
-| **AWS SSM Parameter Store (Standard `SecureString`) (Selected for Demo)** | Encrypted at rest with KMS; fetched at startup/deploy via EC2 IAM Role; native AWS CLI/SDK support | **Yes** (Standard parameters are free) | **\$0.00/mo** |
-| **AWS Secrets Manager** | Best for production automated RDS credential rotation, but billed per secret/month | 30-day trial only | ~\$0.40/secret/mo + API calls |
-
-**Decision:** Use **SSM Parameter Store (Standard `SecureString`)** for the cost-minimized demo (`\$0.00/mo`), with a documented production upgrade path to **AWS Secrets Manager** for automated RDS password rotation.
-
-### 2.5 Monitoring
-
-- **Amazon CloudWatch:** Basic EC2 & RDS metrics (5-minute/1-minute), CloudWatch Agent logs for Nginx + `Qubriq.API` (`<= 5 GB` ingestion/storage free tier), and billing/CPU alarms. Estimated cost: **\$0.00/mo** within Free Tier.
+> **Cost-Saving Tip for Demo:** Stopping EC2 and RDS (RDS can be stopped for up to 7 days at a time) when not actively demoing reduces compute/DB-hour charges, though EBS/RDS storage (~₹350–₹400/mo combined) still accrues while provisioned.
 
 ---
 
-## 3. Network, Security & IAM Design
+## 5. Pre-Creation Verification Commands (To Run Only After `qubriq-deploy` Is Approved)
 
-1. **VPC & Subnets (`ap-south-1`):**
-   - Use the default VPC (or a minimal VPC with 2 AZs for RDS Subnet Group requirement). **Do not** provision a NAT Gateway (avoids ~\$32/mo).
-2. **Security Groups (Least Privilege):**
-   - **`qubriq-ec2-sg`:**
-     - Inbound TCP `80` (HTTP) from CloudFront managed prefix list (`com.amazonaws.global.cloudfront.origin-facing`) — or restricted to CloudFront + temporary admin IP during setup.
-     - Inbound TCP `22` (SSH) restricted strictly to your admin IP (or use **AWS Systems Manager Session Manager** with no open port 22 at all — recommended).
-     - Outbound: All traffic (or HTTPS 443 + MySQL 3306 to `qubriq-rds-sg`).
-   - **`qubriq-rds-sg`:**
-     - Inbound TCP `3306` **ONLY** from `qubriq-ec2-sg`.
-     - **Zero** public `0.0.0.0/0` access; `PubliclyAccessible = false`.
-3. **HTTPS & Traffic Flow:**
-   - CloudFront enforces `Redirect HTTP to HTTPS` for all public traffic using the CloudFront default TLS certificate (`*.cloudfront.net`, or ACM custom domain certificate if added later).
-   - CloudFront forwards `Authorization`, `Content-Type`, and standard headers to EC2 for `/api/*` with caching disabled (`CachingDisabled` policy).
-   - ASP.NET Core uses `ForwardedHeadersMiddleware` (`X-Forwarded-For`, `X-Forwarded-Proto`) so `RequireHttpsMetadata` and request scheme behave properly behind CloudFront + Nginx.
-4. **IAM Least Privilege:**
-   - **Deployment Profile:** Dedicated restricted IAM user/role (no root account).
-   - **EC2 Instance Profile (`qubriq-ec2-role`):** Permissions limited to:
-     - `ssm:GetParameter` / `ssm:GetParametersByPath` on `/qubriq/prod/*`
-     - `kms:Decrypt` (via SSM)
-     - `logs:CreateLogGroup`, `logs:CreateLogStream`, `logs:PutLogEvents` on `/aws/qubriq/*`
-     - `AmazonSSMManagedInstanceCore` (for Session Manager access without SSH port 22).
+Once you establish `qubriq-deploy` with temporary credentials and approve proceeding, these read-only checks will verify `ap-south-1` availability before any resource is created:
 
----
-
-## 4. Production Readiness & Upgrade Path
-
-When transitioning from Demo to full Production:
-- Add an **Application Load Balancer (ALB)** + **EC2 Auto Scaling Group** (or ECS Fargate) in front of multiple AZs.
-- Enable **RDS Multi-AZ** and **automated backups** (7–35 days) + **Secrets Manager** rotation.
-- Attach **Route 53** custom domain + **ACM** TLS certificate + **AWS WAF** on CloudFront.
+1. **Verify Restricted Identity (never root):**
+   ```powershell
+   aws sts get-caller-identity --profile qubriq-deploy --region ap-south-1
+   ```
+2. **Verify CloudFront Origin-Facing Managed Prefix List in `ap-south-1`:**
+   ```powershell
+   aws ec2 describe-managed-prefix-lists --filters Name=prefix-list-name,Values=com.amazonaws.global.cloudfront.origin-facing --profile qubriq-deploy --region ap-south-1
+   ```
+3. **Verify Supported RDS MySQL Engine Versions in `ap-south-1`:**
+   ```powershell
+   aws rds describe-db-engine-versions --engine mysql --query "DBEngineVersions[?starts_with(EngineVersion, '8.0') || starts_with(EngineVersion, '8.4')].EngineVersion" --profile qubriq-deploy --region ap-south-1
+   ```
+4. **Verify Orderable RDS Instance Classes (`db.t4g.micro` / `db.t3.micro`) in `ap-south-1`:**
+   ```powershell
+   aws rds describe-orderable-db-instance-options --engine mysql --engine-version <VERIFIED_VERSION> --query "OrderableDBInstanceOptions[?DBInstanceClass=='db.t4g.micro' || DBInstanceClass=='db.t3.micro'].DBInstanceClass" --profile qubriq-deploy --region ap-south-1
+   ```
+5. **Verify EC2 Instance Type Availability (`t4g.micro` / `t3.micro`) in `ap-south-1`:**
+   ```powershell
+   aws ec2 describe-instance-type-offerings --location-type availability-zone --filters Name=instance-type,Values=t4g.micro,t3.micro --profile qubriq-deploy --region ap-south-1
+   ```
 
 ---
 
-## 5. Next Step
+## 6. Current Status & Next Step
 
-**Phase 2 is complete.** Awaiting your approval to proceed to **Phase 3 — Deployment Preparation** (configuring frontend/backend production settings, verifying builds, and preparing the database migration plan — still no AWS resources created yet).
+- **Status:** **ON HOLD** in planning/audit mode.
+- **No local DB, migrations, Git branches, source code, or AWS resources were modified** in this step.
+- Waiting for you to:
+  1. Establish the restricted `qubriq-deploy` profile with temporary credentials.
+  2. Confirm when you want to run the read-only `ap-south-1` verification commands and approve each Phase 4 resource individually.

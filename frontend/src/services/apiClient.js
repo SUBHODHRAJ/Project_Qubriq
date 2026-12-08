@@ -1,4 +1,17 @@
-﻿const TOKEN_KEY = "qubriq_access_token";
+const TOKEN_KEY = "qubriq_access_token";
+const API_BASE_URL = (import.meta.env.VITE_API_URL || "").replace(/\/+$/, "");
+
+function resolveApiUrl(url) {
+    if (!API_BASE_URL || /^https?:\/\//i.test(url)) {
+        return url;
+    }
+
+    if (API_BASE_URL.endsWith("/api") && url.startsWith("/api/")) {
+        return `${API_BASE_URL}${url.slice(4)}`;
+    }
+
+    return `${API_BASE_URL}${url.startsWith("/") ? url : `/${url}`}`;
+}
 
 export function getAccessToken() {
     return sessionStorage.getItem(TOKEN_KEY);
@@ -27,7 +40,7 @@ export async function apiRequest(url, options = {}) {
         headers.Authorization = `Bearer ${token}`;
     }
 
-    const response = await fetch(url, {
+    const response = await fetch(resolveApiUrl(url), {
         ...options,
         headers
     });
